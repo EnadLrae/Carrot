@@ -269,6 +269,17 @@ A.click(A.$("p-plan"));A.click(A.$("pv-month"));
 A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"3");A.click(A.$("pclose"));
 {const c0=A.d.querySelector("#page-plan .cell").id.slice(5);ok(c0==="2026-11-25"&&A.d.querySelector("#page-plan .cal .wh").title==="Wednesday","any day works: Wednesday start, first cell Nov 25");
  ok(A.d.querySelectorAll("#page-plan .cell").length%7===0,"still whole weeks");}
+/* Week view follows the week start too (today is Sun Dec 6 here) */
+A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"0");A.click(A.$("pclose"));A.click(A.$("pv-week"));
+{const dn=[...A.d.querySelectorAll("#page-plan .dname b")].map(b=>b.textContent);ok(dn.join()==="Today,Mon,Tue,Wed,Thu,Fri,Sat","Sunday start: week runs Sun–Sat: "+dn.join());
+ ok(/Dec 6 – Dec 12/.test(A.$("page-plan").textContent),"week label Dec 6 – Dec 12");
+ ok(/Start building/.test(A.$("page-plan").textContent),"top 3 saved under Monday Dec 7 still shows in this week");
+ ok(A.$("rev-2026-12-06")&&A.$("rev-2026-12-06").closest(".day").querySelector(".dname b").textContent==="Sat","weekly review sits on the last day (Saturday)");
+ A.click(A.byText("#page-plan .pager button","‹"));
+ ok(/Finish shed plan/.test(A.$("page-plan").textContent)&&A.$("rev-2026-11-29").textContent==="Weekly review ✓","previous week keeps its top 3 and finished review");
+ A.click(A.byText("#page-plan .pager button","This week"));
+ A.$("top3in").value="Sunday thing";A.enter(A.$("top3in"));const wk=A.S().plan.week;
+ ok(wk["2026-12-07"].length===2&&!wk["2026-12-06"],"adding goes into the existing list for that week (no duplicate list)");}
 A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"1");A.click(A.$("pclose"));A.click(A.$("p-build"));
 ok(/Learn Spanish/.test(A.$("buildBody").textContent)&&/Trophy shelf/.test(A.$("buildBody").textContent),"trophy shelf card in Build");
 // tier unlock + claim on the old goal (everything done)

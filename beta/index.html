@@ -413,8 +413,9 @@ const WDFULL=DAYS;
 const WEEK=[1,2,3,4,5,6,0]; // Monday-first
 const SWATCH=[["#169C93","Teal"],["#6C5CE7","Violet"],["#FF6B6B","Coral"],["#E0A800","Gold"],["#3D6FB6","Navy blue"],["#2FA36B","Green"],["#D9568F","Pink"]];
 /* RELEASE STEP: bump APP_VERSION here AND VERSION in sw.js ("carrotbeta-" + APP_VERSION); add a CHANGES entry. The tests check they match. */
-const APP_VERSION="2.0.0-beta.6";
+const APP_VERSION="2.0.0-beta.7";
 const CHANGES=[
+  {v:"2.0.0-beta.7",date:"2026-12-02",items:["The Week view starts on the day you choose in Settings; the weekly review sits on the last day of your week"]},
   {v:"2.0.0-beta.6",date:"2026-12-02",items:["Settings button (⚙) with app colour, theme, calendar, away dates, templates and backup","Choose the day the month calendar starts on","App version and this What's new list"]},
   {v:"2.0.0-beta.5",date:"2026-12-02",items:["Tap a day in a habit's 7-day strip to mark it done, pass or clear","Pass today: excuse a habit for the day without breaking the streak"]},
   {v:"2.0.0-beta.4",date:"2026-12-02",items:["In motion shows the last step done above the next one; untick it to undo"]},
@@ -849,7 +850,11 @@ function addAway(){const f=$("awFrom").value,t=$("awTo").value||f,n=$("awNote").
   const a={id:uid(),from:f<=t?f:t,to:f<=t?t:f,note:n};S.away.push(a);S.away.sort((x,y)=>x.from.localeCompare(y.from));awayAdd=false;refocus="awayAddBtn";
   toast("Away "+shortDay(a.from)+(a.to!==a.from?" to "+shortDay(a.to):"")+". Habits are excused those days.");save();render()}
 function delAway(id){S.away=S.away.filter(a=>a.id!==id);save();render()}
-function top3(ws){if(!S.plan.week[ws])S.plan.week[ws]=[];return S.plan.week[ws]}
+/* week plans (top 3, reviews) are saved under the date their week started. When the week start changes, a viewed week
+   uses whichever saved entry falls inside it, so nothing already written is lost. */
+function planKey(map,ws){if(map[ws])return ws;const we=addDays(ws,6);return Object.keys(map).filter(k=>k>=ws&&k<=we).sort()[0]||ws}
+function top3(ws){const k=planKey(S.plan.week,ws);if(!S.plan.week[k])S.plan.week[k]=[];return S.plan.week[k]}
+function reviewOf(ws){return S.plan.reviews[planKey(S.plan.reviews,ws)]||null}
 function addTop3(ws,inpId){const inp=$(inpId);const v=inp?inp.value.trim():"";if(!v){if(inp)inp.focus();return}
   const a=top3(ws);if(a.length>=3)return;a.push({id:uid(),text:v,done:false});refocus=inpId;save();render()}
 /* habits: link to a goal / make stand-alone. Rewards that count this habit move with it. */
@@ -1080,20 +1085,20 @@ function schedSelect(g,s,ws){const sel=el("select","schsel");sel.setAttribute("a
   for(let i=0;i<7;i++){const d=addDays(ws,i);if(d===s.sched)continue;const o=el("option",null,WDN[wd(d)]+" "+parseDay(d).getDate()+(d===today()?" (today)":""));o.value=d;sel.appendChild(o)}
   if(s.sched){const o=el("option",null,"Unschedule");o.value="none";sel.appendChild(o)}
   sel.addEventListener("change",function(){setSched(g.id,s.id,sel.value==="none"?"":sel.value)});return sel}
-function renderWeek(P){const ws=addDays(weekStart(today()),weekOff*7),we=addDays(ws,6),cur=weekOff===0;
+function renderWeek(P){const ws=addDays(calStart(today()),weekOff*7),we=addDays(ws,6),cur=weekOff===0;
   P.appendChild(pager(shortDay(ws)+" – "+shortDay(we),function(d){weekOff=d?weekOff+d:0;addingDay="";render()},cur,"This week"));
   /* top 3 */
   const tc=card(cur?"This week's top 3":"Top 3 for this week");const list=top3(ws).slice();const ul=el("ul","rows");
   list.forEach(x=>{const li=el("li","row"+(x.done?" done":""));
     li.appendChild(check(x.done,x.text,function(){x.done=!x.done;save();render()}));
     const b=el("div","body");b.appendChild(el("div","name",x.text));li.appendChild(b);
-    li.appendChild(btn("ibtn","×","Remove "+x.text,function(){S.plan.week[ws]=top3(ws).filter(y=>y.id!==x.id);save();render()}));ul.appendChild(li)});
+    li.appendChild(btn("ibtn","×","Remove "+x.text,function(){const a=top3(ws),i=a.indexOf(x);if(i>=0)a.splice(i,1);save();render()}));ul.appendChild(li)});
   tc.appendChild(ul);
   if(list.length<3){const f=el("div","form");const ln=el("div","line");const inp=input("top3in","",list.length?"Add another":"What matters most this week?");
     onEnter(inp,function(){addTop3(ws,"top3in")});ln.appendChild(inp);ln.appendChild(btn("btn","Add",null,function(){addTop3(ws,"top3in")}));f.appendChild(ln);tc.appendChild(f)}
   P.appendChild(tc);
   /* days */
-  const dc=card(null);for(let i=0;i<7;i++)dc.appendChild(dayBlock(addDays(ws,i)));P.appendChild(dc);
+  const dc=card(null);for(let i=0;i<7;i++)dc.appendChild(dayBlock(addDays(ws,i),ws));P.appendChild(dc);
   /* unscheduled tray */
   const open=allSteps().filter(x=>!x.s.done&&!x.s.sched);
   const tr=card("Unscheduled steps","tray");
@@ -1103,7 +1108,7 @@ function renderWeek(P){const ws=addDays(weekStart(today()),weekOff*7),we=addDays
     sortGoals(active().filter(g=>byG.has(g.id))).forEach(g=>{const h=el("h3");h.appendChild(dot(gColor(g),null));h.appendChild(document.createTextNode(g.name));tr.appendChild(h);
       const u=el("ul","rows");orderedSteps(g).filter(s=>!s.done&&!s.sched).forEach(s=>u.appendChild(planStepRow(g,s,schedSelect(g,s,ws))));tr.appendChild(u)})}
   P.appendChild(tr)}
-function dayBlock(d){const isT=d===today(),aw=isAway(d),box=el("div","day"+(isT?" now":""));
+function dayBlock(d,ws){const isT=d===today(),aw=isAway(d),box=el("div","day"+(isT?" now":""));
   const hd=el("div","dhead");const dn=el("div","dname");dn.appendChild(el("b",null,isT?"Today":WDN[wd(d)]));dn.appendChild(el("span",null,shortDay(d)));hd.appendChild(dn);
   if(aw){hd.appendChild(el("span","kchip awaychip","Away"));hd.appendChild(el("span","dfill"))}
   else{const hs=dayHabits(d);if(hs.length){const k=hs.filter(h=>doneOn(h,d)).length;const hb=el("div","hbar");hb.title=k+" of "+hs.length+" habits";
@@ -1113,8 +1118,8 @@ function dayBlock(d){const isT=d===today(),aw=isAway(d),box=el("div","day"+(isT?
   const ss=stepsOn(d);if(ss.length){const ul=el("ul","rows");
     ss.forEach(x=>ul.appendChild(planStepRow(x.g,x.s,btn("ibtn","×","Unschedule "+x.s.text,function(){setSched(x.g.id,x.s.id,"")}))));box.appendChild(ul)}
   if(addingDay===d)box.appendChild(scheduleForm(d));
-  if(wd(d)===0){const r=S.plan.reviews[weekStart(d)];const rb=btn("btn "+(r&&r.done?"ghost":"outline")+" sm revbtn",r&&r.done?"Weekly review ✓":"Weekly review",null,function(){openReview(weekStart(d))});
-    rb.id="rev-"+weekStart(d);box.appendChild(rb)}
+  if(d===addDays(ws,6)){const r=reviewOf(ws);const rb=btn("btn "+(r&&r.done?"ghost":"outline")+" sm revbtn",r&&r.done?"Weekly review ✓":"Weekly review",null,function(){openReview(ws)});
+    rb.id="rev-"+ws;box.appendChild(rb)}
   return box}
 function scheduleForm(d){const f=el("div","form");const open=allSteps().filter(x=>!x.s.done&&!x.s.sched);
   if(open.length){const l1=el("div","line");const sel=el("select");sel.id="wkPick";sel.setAttribute("aria-label","Pick an unscheduled step");
@@ -1296,8 +1301,8 @@ function settingsSheet(sh){sheetHead(sh,"Settings",closeSettings);
   /* calendar */
   sh.appendChild(el("h3","sect","Calendar"));
   const wsel=el("select");wsel.id="weekStartSel";[1,2,3,4,5,6,0].forEach(x=>{const o=el("option",null,WDFULL[x]);o.value=String(x);if(x===S.settings.weekStart)o.selected=true;wsel.appendChild(o)});
-  wsel.addEventListener("change",function(){S.settings.weekStart=+wsel.value;refocus="weekStartSel";save();render();toast("Month calendar now starts on "+WDFULL[S.settings.weekStart]+".")});
-  wsel.style.width="auto";const wf=field("weekStartSel","Week starts on",wsel,"Used by the Month calendar.");sh.appendChild(wf);
+  wsel.addEventListener("change",function(){S.settings.weekStart=+wsel.value;refocus="weekStartSel";save();render();toast("Weeks now start on "+WDFULL[S.settings.weekStart]+".")});
+  wsel.style.width="auto";const wf=field("weekStartSel","Week starts on",wsel,"Used by the Week and Month views. Times-per-week habits still count Monday to Sunday.");sh.appendChild(wf);
   /* away */
   sh.appendChild(el("h3","sect","Away dates"));
   sh.appendChild(el("p","addnote","Trips and breaks. Habits are excused on these days and they show gold on the calendar."));
@@ -1639,7 +1644,7 @@ function habitSheet(sh,h){const g=findGoal(h.goal),alone=standalone(h);const ttl
 
 /* weekly review: how the week went, what slipped, next week's top 3, a note */
 function reviewSheet(sh,ws){const we=addDays(ws,6),t=today(),nws=addDays(ws,7);sheetHead(sh,"Weekly review · "+shortDay(ws)+" – "+shortDay(we),closeReview);
-  if(!S.plan.reviews[ws])S.plan.reviews[ws]={done:"",note:""};const rv=S.plan.reviews[ws];
+  const rk=planKey(S.plan.reviews,ws);if(!S.plan.reviews[rk])S.plan.reviews[rk]={done:"",note:""};const rv=S.plan.reviews[rk];
   let doneSteps=0;S.goals.forEach(g=>g.steps.forEach(s=>{if(s.done&&s.doneOn>=ws&&s.doneOn<=we)doneSteps++}));
   let owed=0,hit=0;for(let i=0;i<7;i++){const d=addDays(ws,i);if(d>t)break;const hs=dayHabits(d);owed+=hs.length;hit+=hs.filter(h=>doneOn(h,d)).length}
   const tp=top3(ws);

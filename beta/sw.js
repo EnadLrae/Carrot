@@ -2,7 +2,7 @@
    RELEASE STEP: change VERSION on every upload, or phones keep the old copy.
    Caches are named "carrotbeta-…" so they never collide with the main app's "carrot-…" caches
    (the main worker deletes every other "carrot-" cache when it updates). */
-const VERSION = "carrotbeta-2.0.0-beta.6"; /* = "carrotbeta-" + APP_VERSION in index.html */
+const VERSION = "carrotbeta-2.0.0-beta.7"; /* = "carrotbeta-" + APP_VERSION in index.html */
 const FILES = [
   "./", "index.html", "manifest.webmanifest",
   "../icons/icon-192.png", "../icons/icon-512.png", "../icons/icon-maskable-512.png", "../icons/apple-touch-icon.png",
