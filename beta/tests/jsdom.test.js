@@ -253,6 +253,15 @@ A.click(A.byLabel("#modal button","Use template Renovate shed"));
 s=A.S();const np2=s.goals.find(g=>g.id===np.id);ok(np2.phases.length===2&&np2.steps.length===4&&np2.steps.every(x=>!x.done&&!x.sched),"template applied (fresh steps)");
 A.click(A.byText("#modal .seg button","Done"));
 s=A.S();ok(s.goals.find(g=>g.id===np.id).claimed==="2026-12-06","status Done finishes the project");
+console.log("5a. Not started projects on the Dashboard");
+A.click(A.$("p-build"));A.$("goalName").value="Garden";A.click(A.$("addProjectBtn"));
+{let gd=A.S().goals.find(g=>g.name==="Garden");A.click(A.$("st-todo"));A.change(A.$("pstart"),"2026-12-20");A.click(A.$("pclose"));A.click(A.$("p-dash"));
+ const nsCard=[...A.d.querySelectorAll("#dashBody .card")].find(c=>c.querySelector("h2")&&c.querySelector("h2").textContent==="Not started");
+ ok(nsCard&&/Garden/.test(nsCard.textContent)&&/Starts Sun, Dec 20/.test(nsCard.textContent),"Not started card lists Garden with its start date: "+(nsCard?nsCard.textContent:"missing"));
+ ok(![...A.d.querySelectorAll("#dashBody .mot .mname")].some(b=>b.textContent==="Garden"),"not in In motion yet");
+ A.click(A.byLabel("#dashBody button","Start Garden"));gd=A.S().goals.find(g=>g.id===gd.id);
+ ok(gd.status==="active"&&gd.start==="2026-12-06","Start makes it Active and starts it today");
+ ok([...A.d.querySelectorAll("#dashBody .mot .mname")].some(b=>b.textContent==="Garden")&&![...A.d.querySelectorAll("#dashBody h2")].some(h=>h.textContent==="Not started"),"moves to In motion; empty card hides");}
 console.log("5b. Settings pop-up");
 A.click(A.$("setBtn"));ok(!A.$("modal").hidden&&A.$("popTitle").textContent==="Settings","⚙ opens Settings");
 ok(/Carrot 2\.0\.0-beta\.\d+/.test(A.$("modal").textContent)&&A.$("modal").querySelector(".whatsnew li"),"About shows the version and What's new");
