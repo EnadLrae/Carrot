@@ -268,7 +268,7 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
 .cell .dots{display:flex;flex-wrap:wrap;gap:3px}
 .cell .more{font-size:11px;color:var(--muted);font-weight:700;line-height:9px}
 .cell.out{opacity:.35}
-.cell.full{background:rgba(22,156,147,.22)}
+.cell.full{background:color-mix(in srgb,var(--teal) 24%,transparent)}
 .cell.away{background:var(--gold-soft)}
 .cell.today{border-color:var(--ink)}
 .cell[aria-pressed="true"]{outline:3px solid var(--violet);outline-offset:1px}
@@ -320,6 +320,14 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
 .wait{display:inline-block;font-size:13px;font-weight:700;color:var(--violet);border:1px solid var(--violet);border-radius:999px;padding:2px 8px;margin-top:4px}
 .flab{font-size:13px;font-weight:700;color:var(--muted)}
 .fcol{display:grid;gap:3px;flex:1 1 140px}
+.ibtn.gear{font-size:22px;width:42px;height:42px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;align-self:flex-start;margin-top:4px}
+.soon{display:grid;gap:2px;background:var(--paper);border-radius:12px;padding:10px 12px;color:var(--muted);font-size:14px}
+.soon b{color:var(--ink);font-size:15px}
+.about{margin:4px 0 6px;font-size:15px}
+.whatsnew summary{font-weight:700;cursor:pointer;margin-bottom:6px}
+.whatsnew .wnv{margin-top:8px;font-size:15px}
+.whatsnew .wnv span{color:var(--muted);font-size:14px}
+.whatsnew ul{margin:4px 0 0;padding-left:20px;font-size:14px;color:var(--muted)}
 /* 7-day strip: last 7 days of one habit, oldest first, today last */
 .strip{display:flex;gap:4px;margin-top:6px;align-items:flex-end}
 .strip span{display:grid;justify-items:center;gap:2px;font-size:10px;line-height:1;color:var(--muted);font-weight:700}
@@ -346,6 +354,7 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
       <h1>Carrot<span class="beta">BETA</span></h1>
       <div id="tday"></div>
     </div>
+    <button type="button" class="ibtn gear" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
   </header>
   <nav role="tablist" aria-label="Pages">
     <button type="button" role="tab" id="p-dash" aria-selected="true">Dashboard</button>
@@ -403,6 +412,15 @@ const WDN=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 const WDFULL=DAYS;
 const WEEK=[1,2,3,4,5,6,0]; // Monday-first
 const SWATCH=[["#169C93","Teal"],["#6C5CE7","Violet"],["#FF6B6B","Coral"],["#E0A800","Gold"],["#3D6FB6","Navy blue"],["#2FA36B","Green"],["#D9568F","Pink"]];
+/* RELEASE STEP: bump APP_VERSION here AND VERSION in sw.js ("carrotbeta-" + APP_VERSION); add a CHANGES entry. The tests check they match. */
+const APP_VERSION="2.0.0-beta.6";
+const CHANGES=[
+  {v:"2.0.0-beta.6",date:"2026-12-02",items:["Settings button (⚙) with app colour, theme, calendar, away dates, templates and backup","Choose the day the month calendar starts on","App version and this What's new list"]},
+  {v:"2.0.0-beta.5",date:"2026-12-02",items:["Tap a day in a habit's 7-day strip to mark it done, pass or clear","Pass today: excuse a habit for the day without breaking the streak"]},
+  {v:"2.0.0-beta.4",date:"2026-12-02",items:["In motion shows the last step done above the next one; untick it to undo"]},
+  {v:"2.0.0-beta.3",date:"2026-12-02",items:["Habits get their own pop-up: history, schedule, colour, rewards, and which goal they belong to"]},
+  {v:"2.0.0-beta.2",date:"2026-12-02",items:["7-day strip on every habit"]},
+  {v:"2.0.0-beta.1",date:"2026-12-02",items:["First beta: Dashboard, Plan (week, month, year) and Build","Projects with phases, dates, pace and templates","Steps scheduled to days, colours, away dates"]}];
 const STATUS=[["todo","Not started"],["active","Active"],["waiting","Waiting"],["done","Done"]];
 
 let S=blank();
@@ -416,6 +434,8 @@ let addingDay="";      // week view: day whose "schedule a step" form is open
 let reviewWs="";       // week start whose weekly review pop-out is open
 let pickBig=false;     // year view: big-goal picker open
 let awayAdd=false;     // settings: add-away form open
+let settingsOpen=false;// settings pop-up open
+let showAllChanges=false;
 let trophyOpen=false;  // settings: trophy list expanded
 let editing="";        // id of habit/step/tier/phase whose edit form is open
 let confirmDel="";     // id waiting for an inline delete confirmation
@@ -434,7 +454,7 @@ try{const p=localStorage.getItem(KEY+"-bpage");if(p==="dash"||p==="plan"||p==="b
 
 function $(id){return document.getElementById(id)}
 function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36)}
-function blank(){return {goals:[],habits:[],v:2,away:[],someday:[],templates:[],plan:{week:{},month:{},year:{},reviews:{}}}}
+function blank(){return {goals:[],habits:[],v:2,away:[],someday:[],templates:[],plan:{week:{},month:{},year:{},reviews:{}},settings:{weekStart:1}}}
 
 /* ---------- dates (local time, never toISOString) ---------- */
 function fmtDay(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
@@ -446,6 +466,8 @@ function validDay(x){return typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)}
 function addDays(s,n){const d=parseDay(s);d.setDate(d.getDate()+n);return fmtDay(d)}
 function wd(s){return parseDay(s).getDay()}
 function weekStart(s){const d=parseDay(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return fmtDay(d)}
+/* first day of the calendar row holding s, for the chosen week start (Settings) */
+function calStart(s){const d=parseDay(s);d.setDate(d.getDate()-((d.getDay()-S.settings.weekStart+7)%7));return fmtDay(d)}
 function daysBetween(a,b){return Math.round((parseDay(b)-parseDay(a))/864e5)}
 function ymOf(s){return s.slice(0,7)}
 function monthFirst(off){const d=new Date();return fmtDay(new Date(d.getFullYear(),d.getMonth()+off,1))}
@@ -543,12 +565,13 @@ function merge(o){if(!o||typeof o!=="object")return;
     P.year[k]={word:typeof y.word==="string"?y.word:"",q:[0,1,2,3].map(i=>typeof q[i]==="string"?q[i]:"")}});
   Object.keys(obj(pl.reviews)).forEach(k=>{if(!validDay(k))return;const r=obj(pl.reviews[k]);P.reviews[k]={done:validDay(r.done)?r.done:"",note:typeof r.note==="string"?r.note:""}});
   S.plan=P;
+  const st=obj(S.settings),wsd=Math.round(+st.weekStart);
+  S.settings={weekStart:st.weekStart!=null&&wsd>=0&&wsd<=6?wsd:1};
 }
 
 /* ---------- away days: habits are excused (skipped like an off day, never break a streak) ---------- */
 function isAway(s){return S.away.some(a=>s>=a.from&&s<=a.to)}
 function awayOn(s){return S.away.find(a=>s>=a.from&&s<=a.to)||null}
-function weekAway(ws){for(let i=0;i<7;i++)if(isAway(addDays(ws,i)))return true;return false}
 
 /* ---------- habits ----------
    Each habit keeps a log of the days it was done (h.log, sorted "YYYY-MM-DD").
@@ -852,8 +875,11 @@ function openPop(id,add){openGoal=id;editing="";confirmDel="";adding=add||"";ref
 function closePop(){const id=openGoal;openGoal="";editing="";confirmDel="";adding="";refocus="open-"+id;render()}
 function openReview(ws){reviewWs=ws;refocus="pclose";render()}
 function closeReview(){const ws=reviewWs;reviewWs="";refocus="rev-"+ws;render()}
+function accent(){const a=cleanColor(lsGet("accent")||"");return a||SWATCH[0][0]}
+function setAccent(c){lsSet("accent",c);applyTheme();render()}
 function setTheme(t){lsSet("theme",t);applyTheme();refocus="th-"+t;render()}
-function applyTheme(){const t=lsGet("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);else document.documentElement.removeAttribute("data-theme")}
+function applyTheme(){const a=cleanColor(lsGet("accent")||"");if(a)document.documentElement.style.setProperty("--teal",a);else document.documentElement.style.removeProperty("--teal");
+  const t=lsGet("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);else document.documentElement.removeAttribute("data-theme")}
 
 /* ---------- UI helpers ---------- */
 function toast(m){const t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(function(){t.classList.remove("show")},2800)}
@@ -1122,8 +1148,8 @@ function renderMonth(P){const first=monthFirst(monthOff),last=monthLast(first),f
   fc.appendChild(fi);P.appendChild(fc);
   /* calendar */
   const cc=card(null);const g=el("div","cal");
-  WEEK.forEach(x=>g.appendChild(el("div","wh",WDN[x].charAt(0))));
-  let d=weekStart(first);const end=addDays(weekStart(last),6),t=today();
+  const w0=S.settings.weekStart;for(let i=0;i<7;i++){const x=(w0+i)%7;const h=el("div","wh",WDN[x].charAt(0));h.title=WDFULL[x];g.appendChild(h)}
+  let d=calStart(first);const end=addDays(calStart(last),6),t=today();
   while(d<=end){const day=d,ev=dayEvents(day),inM=ymOf(day)===ym;
     const c=btn("cell"+(inM?"":" out")+(isAway(day)?" away":fullDay(day)?" full":"")+(day===t?" today":""),null,
       dayLabel(day)+(isAway(day)?", away":"")+(ev.length?", "+ev.length+(ev.length===1?" item":" items"):""),function(){selDay=selDay===day?"":day;refocus="cell-"+day;render()});
@@ -1131,7 +1157,7 @@ function renderMonth(P){const first=monthFirst(monthOff),last=monthLast(first),f
     if(ev.length){const ds=el("div","dots");ev.slice(0,4).forEach(e=>ds.appendChild(dot(e.c,null,"sm")));if(ev.length>4)ds.appendChild(el("span","more","+"+(ev.length-4)));c.appendChild(ds)}
     g.appendChild(c);d=addDays(d,1)}
   cc.appendChild(g);
-  const lg=el("div","legend");[["rgba(22,156,147,.35)","Full day"],["var(--gold-soft)","Away"]].forEach(x=>{const s=el("span");const i=el("i");i.style.background=x[0];s.appendChild(i);s.appendChild(document.createTextNode(x[1]));lg.appendChild(s)});
+  const lg=el("div","legend");[["color-mix(in srgb,var(--teal) 35%,transparent)","Full day"],["var(--gold-soft)","Away"]].forEach(x=>{const s=el("span");const i=el("i");i.style.background=x[0];s.appendChild(i);s.appendChild(document.createTextNode(x[1]));lg.appendChild(s)});
   cc.appendChild(lg);
   if(selDay){cc.appendChild(el("h3","sect",dayLabel(selDay)+(isAway(selDay)?" · Away":"")));const ev=dayEvents(selDay);
     if(!ev.length)cc.appendChild(el("p","hint","Nothing on this day."));
@@ -1204,7 +1230,7 @@ function renderBuild(){const B=$("buildBody");
     gr[2].forEach(x=>{B.appendChild(gr[0]==="habits"?habitTile(x):goalTile(x));shown++})});
   if(buildFilter==="all"&&!shown)B.appendChild(el("p","hint","Nothing yet. Add a project, goal or habit above."));
   B.appendChild(somedayCard("sdB"));
-  B.appendChild(settingsCard())}
+  B.appendChild(trophyCard())}
 function goalTile(g){const b=btn("gtile",null,null,function(){openPop(g.id)});b.id="open-"+g.id;
   const nm=el("span","gtn");nm.appendChild(dot(gColor(g),null));nm.appendChild(document.createTextNode(g.name));
   if(isProject(g)&&g.status!=="active")nm.appendChild(el("span","kchip",statusName(g)));nm.appendChild(kindChip(g));b.appendChild(nm);
@@ -1247,49 +1273,78 @@ function trophyRows(){const rows=[];
     g.phases.filter(p=>p.claimed&&p.reward).forEach(p=>rows.push({day:p.claimed,title:p.reward,meta:"Earned "+shortDay(p.claimed)+" for "+(p.name||"a phase")+" · "+g.name,label:"Put back "+p.reward,fn:function(){unclaimPhase(g.id,p.id)}}));
     if(g.claimed&&!g.tiers.some(t=>t.claimed))rows.push({day:g.claimed,title:g.name,meta:"Finished "+shortDay(g.claimed),label:"Put back "+g.name,fn:function(){unfinish(g.id)}})});
   return rows.sort((a,b)=>b.day.localeCompare(a.day))}
-function settingsCard(){const c=card("Settings");
-  /* trophy shelf */
-  const rows=trophyRows();const th=el("h3","stitle","Trophy shelf"+(rows.length?" · "+rows.length:""));c.appendChild(th);
+function trophyCard(){const c=card(null);const rows=trophyRows();c.appendChild(el("h2",null,"Trophy shelf"+(rows.length?" · "+rows.length:"")));
   if(!rows.length)c.appendChild(el("p","addnote","Claimed rewards and finished projects land here."));
   else{(trophyOpen?rows:rows.slice(0,3)).forEach(x=>{const r=el("div","trophy");r.appendChild(el("span",null,"🏆"));
       const b=el("div","body");b.appendChild(el("b",null,x.title));b.appendChild(el("div","meta",x.meta));r.appendChild(b);
       r.appendChild(btn("btn ghost","Put back",x.label,x.fn));c.appendChild(r)});
     if(rows.length>3){const tb=btn("linkbtn",trophyOpen?"Show fewer":"Show all "+rows.length,null,function(){trophyOpen=!trophyOpen;refocus="trophyMore";render()});tb.id="trophyMore";c.appendChild(tb)}}
-  /* theme */
-  c.appendChild(el("h3","stitle","Theme"));const th0=lsGet("theme")||"auto";const seg=el("div","seg");seg.setAttribute("role","group");seg.setAttribute("aria-label","Theme");
-  [["auto","Match device"],["light","Light"],["dark","Dark"]].forEach(o=>seg.appendChild(chipBtn(o[1],th0===o[0],function(){setTheme(o[0])},"th-"+o[0])));c.appendChild(seg);
+  return c}
+/* Settings pop-up (⚙ in the header). Appearance is per device; calendar settings travel with the data and backups. */
+function settingsSheet(sh){sheetHead(sh,"Settings",closeSettings);
+  /* appearance */
+  sh.appendChild(el("h3","sect","Appearance"));
+  const th0=lsGet("theme")||"auto";const seg=el("div","seg");seg.setAttribute("role","group");seg.setAttribute("aria-label","Theme");
+  [["auto","Match device"],["light","Light"],["dark","Dark"]].forEach(o=>seg.appendChild(chipBtn(o[1],th0===o[0],function(){setTheme(o[0])},"th-"+o[0])));
+  sh.appendChild(fieldNode("Theme",seg));
+  const ac=accent().toLowerCase(),sw=el("div","swatches");sw.setAttribute("role","group");sw.setAttribute("aria-label","App colour");
+  SWATCH.forEach(c=>{const b=btn("swb",null,c[1]+(c[0]===SWATCH[0][0]?" (default)":""),function(){setAccent(c[0]===SWATCH[0][0]?"":c[0]);refocus="ac-"+c[0].slice(1)});
+    b.id="ac-"+c[0].slice(1);b.style.background=c[0];b.setAttribute("aria-pressed",String(ac===c[0].toLowerCase()));sw.appendChild(b)});
+  const ci=el("input");ci.type="color";ci.id="acCustom";ci.value=accent();ci.setAttribute("aria-label","Custom app colour");
+  ci.addEventListener("change",function(){const v=cleanColor(ci.value);if(v){refocus="acCustom";setAccent(v)}});sw.appendChild(ci);
+  sh.appendChild(fieldNode("App colour",sw,"Ticks, the selected tab, progress bars and highlights. Saved on this device."));
+  /* calendar */
+  sh.appendChild(el("h3","sect","Calendar"));
+  const wsel=el("select");wsel.id="weekStartSel";[1,2,3,4,5,6,0].forEach(x=>{const o=el("option",null,WDFULL[x]);o.value=String(x);if(x===S.settings.weekStart)o.selected=true;wsel.appendChild(o)});
+  wsel.addEventListener("change",function(){S.settings.weekStart=+wsel.value;refocus="weekStartSel";save();render();toast("Month calendar now starts on "+WDFULL[S.settings.weekStart]+".")});
+  wsel.style.width="auto";const wf=field("weekStartSel","Week starts on",wsel,"Used by the Month calendar.");sh.appendChild(wf);
   /* away */
-  c.appendChild(el("h3","stitle","Away dates"));
-  c.appendChild(el("p","addnote","Trips and breaks. Habits are excused on these days and they show gold on the calendar."));
+  sh.appendChild(el("h3","sect","Away dates"));
+  sh.appendChild(el("p","addnote","Trips and breaks. Habits are excused on these days and they show gold on the calendar."));
   const t=today(),aw=S.away.filter(a=>a.to>=addDays(t,-60));
   if(aw.length){const ul=el("ul","rows");aw.forEach(a=>{const li=el("li","row");const b=el("div","body");
       b.appendChild(el("div","name",shortDay(a.from)+(a.to!==a.from?" – "+shortDay(a.to):"")+(a.note?" · "+a.note:"")));
       b.appendChild(el("div","meta",a.to<t?"Past":a.from<=t?"Now":daysBetween(t,a.from)+" days away"));li.appendChild(b);
-      li.appendChild(btn("ibtn","×","Delete away dates "+shortDay(a.from),function(){delAway(a.id)}));ul.appendChild(li)});c.appendChild(ul)}
+      li.appendChild(btn("ibtn","×","Delete away dates "+shortDay(a.from),function(){delAway(a.id)}));ul.appendChild(li)});sh.appendChild(ul)}
   if(awayAdd){const f=el("div","form");const ln=el("div","line");
     const c1=el("label","fcol");c1.appendChild(el("span","flab","From"));const fr=dateInput("awFrom","","First day away");c1.appendChild(fr);ln.appendChild(c1);
     const c2=el("label","fcol");c2.appendChild(el("span","flab","To"));const to=dateInput("awTo","","Last day away");c2.appendChild(to);ln.appendChild(c2);f.appendChild(ln);
     fr.addEventListener("change",function(){if(!to.value||to.value<fr.value)to.value=fr.value});
     const nt=input("awNote","","Note, e.g. Japan trip");onEnter(nt,addAway);f.appendChild(nt);
     const l2=el("div","line");l2.appendChild(btn("btn","Add away dates",null,addAway));l2.appendChild(btn("btn ghost","Cancel",null,function(){awayAdd=false;refocus="awayAddBtn";render()}));f.appendChild(l2);
-    c.appendChild(f);refocus=refocus||"awFrom"}
-  else{const ab=btn("btn ghost addbtn","+ Add away dates",null,function(){awayAdd=true;render()});ab.id="awayAddBtn";c.appendChild(ab)}
+    sh.appendChild(f);refocus=refocus||"awFrom"}
+  else{const ab=btn("btn ghost addbtn","+ Add away dates",null,function(){awayAdd=true;render()});ab.id="awayAddBtn";sh.appendChild(ab)}
   /* templates */
-  if(S.templates.length){c.appendChild(el("h3","stitle","Project templates"));const ul=el("ul","rows");
+  if(S.templates.length){sh.appendChild(el("h3","sect","Project templates"));const ul=el("ul","rows");
     S.templates.forEach(tp=>{const li=el("li","row");const b=el("div","body");b.appendChild(el("div","name",tp.name));
       b.appendChild(el("div","meta",tp.phases.length+" phases, "+tp.steps.length+" steps"));li.appendChild(b);
       li.appendChild(btn("ibtn","×","Delete template "+tp.name,function(){confirmDel=tp.id;render()}));ul.appendChild(li);
       if(confirmDel===tp.id)ul.appendChild(confirmRow("Delete this template? Projects made from it stay.","Delete",function(){delTemplate(tp.id)},"li"))});
-    c.appendChild(ul)}
+    sh.appendChild(ul)}
   /* backup */
-  c.appendChild(el("h3","stitle","Backup"));const bb=btn("btn outline","Backup and restore",null,openBackup);bb.id="bkSettings";c.appendChild(bb);
-  return c}
+  sh.appendChild(el("h3","sect","Backup"));sh.appendChild(el("p","addnote","Everything is saved on this device. Export a backup now and then."));
+  const bb=btn("btn outline","Backup and restore",null,openBackup);bb.id="bkSettings";sh.appendChild(bb);
+  /* account (later) */
+  sh.appendChild(el("h3","sect","Account"));
+  const acc=el("div","soon");acc.appendChild(el("b",null,"Coming later"));acc.appendChild(el("span",null,"Sign in to sync across devices, reminders and emails."));sh.appendChild(acc);
+  /* about */
+  sh.appendChild(el("h3","sect","About"));
+  const ab=el("p","about");ab.appendChild(el("b",null,"Carrot "+APP_VERSION));ab.appendChild(document.createTextNode(" · "+(CHANGES[0]?"released "+shortDay(CHANGES[0].date)+", "+CHANGES[0].date.slice(0,4):"")));sh.appendChild(ab);
+  const wn=el("details","whatsnew");wn.open=true;const su=el("summary",null,"What's new");wn.appendChild(su);
+  CHANGES.forEach((c,i)=>{if(i>=4&&!showAllChanges)return;const v=el("div","wnv");v.appendChild(el("b",null,c.v));v.appendChild(el("span",null," · "+shortDay(c.date)));wn.appendChild(v);
+    const ul=el("ul");c.items.forEach(x=>ul.appendChild(el("li",null,x)));wn.appendChild(ul)});
+  if(CHANGES.length>4){const mb=btn("linkbtn",showAllChanges?"Show fewer":"Show all versions",null,function(){showAllChanges=!showAllChanges;refocus="wnMore";render()});mb.id="wnMore";wn.appendChild(mb)}
+  sh.appendChild(wn);
+  const ft=el("div","sfoot");ft.appendChild(el("span"));ft.appendChild(btn("btn","Done",null,closeSettings));sh.appendChild(ft)}
+function fieldNode(label,node,note){const f=el("div","fld");f.appendChild(el("label",null,label));f.appendChild(node);if(note)f.appendChild(el("div","note",note));return f}
+function openSettings(){settingsOpen=true;openGoal="";openHabit="";reviewWs="";editing="";confirmDel="";awayAdd=false;refocus="pclose";render()}
+function closeSettings(){settingsOpen=false;confirmDel="";awayAdd=false;refocus="setBtn";render()}
 
 /* ---------- backup: export to a file (or a copy box), import replaces everything ---------- */
 function openBackup(){bkOpen=true;bkMode="";bkPending=null;bkText="";refocus="exportBtn";render()}
-function closeBackup(){bkOpen=false;bkMode="";bkPending=null;bkText="";refocus=page==="build"?"bkSettings":"backupLink";render()}
+function closeBackup(){bkOpen=false;bkMode="";bkPending=null;bkText="";refocus=settingsOpen?"bkSettings":"backupLink";render()}
 function renderBkModal(){const M=$("bkModal");M.hidden=!bkOpen;
-  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs&&!openHabit)document.body.classList.remove("modal-open")}}
+  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs&&!openHabit&&!settingsOpen)document.body.classList.remove("modal-open")}}
 function goalWord(n){return n+(n===1?" item":" items")}
 function exportData(){return JSON.stringify({app:"rewardgoals",exported:today(),state:S},null,1)}
 async function doExport(){const data=exportData(),name="carrot-"+today()+".json";
@@ -1319,7 +1374,7 @@ function pickFile(){const f=$("bkFile");if(f){f.value="";f.click()}}
 function fileChosen(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=function(){checkBackup(r.result)};r.onerror=function(){toast("Couldn't read that file.")};r.readAsText(f)}
 function doImport(){if(!bkPending)return;const o=bkPending;bkPending=null;
-  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";openHabit="";habitBack="";reviewWs="";editing="";confirmDel="";adding="";bkMode="";
+  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";openHabit="";habitBack="";reviewWs="";settingsOpen=false;editing="";confirmDel="";adding="";bkMode="";
   save();refocus="importBtn";render();toast("Imported "+goalWord(S.goals.length)+".")}
 function snapRow(A,label,o,from){const n=o.goals.filter(g=>g&&typeof g==="object"&&!g.ex).length;
   const row=el("div","snap");row.appendChild(el("span",null,label+" · "+goalWord(n)));
@@ -1351,13 +1406,13 @@ function renderBackup(){const A=$("backupArea");A.innerHTML="";
 /* ---------- pop-outs: one goal/project, or the weekly review ---------- */
 function renderModal(){const M=$("modal");const hb=openHabit?findHabit(openHabit):null;if(openHabit&&!hb)openHabit="";
   const g=!hb&&openGoal?findGoal(openGoal):null;
-  const key=hb?"h"+hb.id:g?g.id:reviewWs?"rev"+reviewWs:"";
+  const key=settingsOpen?"settings":hb?"h"+hb.id:g?g.id:reviewWs?"rev"+reviewWs:"";
   const old=M.querySelector(".sheet"),scroll=old&&M.dataset.k===key?old.scrollTop:0;
   if(g&&g.claimed)openGoal="";
-  if(!hb&&(!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
+  if(!settingsOpen&&!hb&&(!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
   M.innerHTML="";M.dataset.k=key;M.hidden=false;document.body.classList.add("modal-open");
   const sh=el("div","sheet");sh.setAttribute("role","dialog");sh.setAttribute("aria-modal","true");sh.setAttribute("aria-labelledby","popTitle");
-  if(hb)habitSheet(sh,hb);else if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
+  if(settingsOpen)settingsSheet(sh);else if(hb)habitSheet(sh,hb);else if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
   M.appendChild(sh);sh.scrollTop=scroll}
 function sheetHead(sh,title,close){const hd=el("div","shead");const ttl=el("h2",null,title);ttl.id="popTitle";hd.appendChild(ttl);
   const x=btn("ibtn","×","Close",close);x.id="pclose";hd.appendChild(x);sh.appendChild(hd);return ttl}
@@ -1625,9 +1680,11 @@ $("bkClose").addEventListener("click",closeBackup);
 $("bkDone").addEventListener("click",closeBackup);
 $("bkModal").addEventListener("click",function(e){if(e.target===$("bkModal"))closeBackup()});
 $("importBtn").addEventListener("click",function(){bkMode="in";bkPending=null;refocus="bkChoose";render()});
-$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(openHabit)closeHabitPop();else if(openGoal)closePop();else if(reviewWs)closeReview()}});
+$("setBtn").addEventListener("click",openSettings);
+$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(settingsOpen)closeSettings();else if(openHabit)closeHabitPop();else if(openGoal)closePop();else if(reviewWs)closeReview()}});
 document.addEventListener("keydown",function(e){if(e.key!=="Escape")return;
   if(bkOpen){if(bkMode){refocus=bkMode==="out"?"exportBtn":"importBtn";bkMode="";bkPending=null;bkText="";render()}else closeBackup();return}
+  if(settingsOpen){if(confirmDel||awayAdd){confirmDel="";awayAdd=false;render()}else closeSettings();return}
   if(openHabit){if(confirmDel){confirmDel="";render()}else closeHabitPop();return}
   if(openGoal){if(editing||confirmDel||adding){refocus=adding==="tier"?"addTierBtn":adding==="habit"?"addHabitOpen":"";editing="";confirmDel="";adding="";render()}else closePop();return}
   if(reviewWs){closeReview();return}

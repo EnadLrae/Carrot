@@ -54,6 +54,10 @@ ok(s.goals[0].tiers.length===1&&s.goals[0].tiers[0].name==="New headphones"&&!("
 ok(s.habits[0].log.join()==="2026-11-29,2026-11-30,2026-12-01"&&s.habits[0].bestBase===5,"old streak rebuilt as a day log");
 ok(s.goals.every(g=>g.kind==="goal"&&Array.isArray(g.phases)&&g.status==="active"),"goals got kind/phases/status defaults");
 ok(Array.isArray(s.away)&&Array.isArray(s.someday)&&s.plan&&s.plan.week,"top-level beta fields defaulted");
+ok(s.settings&&s.settings.weekStart===1,"settings default: week starts Monday");
+{const sw=fs.readFileSync(path.join(ROOT,"beta/sw.js"),"utf8").match(/VERSION = "([^"]+)"/)[1],av=BETA.match(/const APP_VERSION="([^"]+)"/)[1];
+ ok(sw==="carrotbeta-"+av,"sw.js VERSION matches APP_VERSION ("+sw+" / "+av+")");
+ ok(BETA.includes('{v:"'+av+'"'),"What's new has an entry for "+av);}
 ok(A.$("tday").textContent.includes("Wednesday, Dec 2"),"header date is local: "+A.$("tday").textContent);
 ok(A.byText("#dashBody h2","Today")&&A.byText("#dashBody .name","Practice"),"Dashboard shows Today with habits");
 ok(A.byText("#dashBody h2","In motion")&&A.d.querySelector("#open-g1"),"Learn piano is In motion");
@@ -181,7 +185,7 @@ nextDay();A.tick();                                                  // Thu Dec 
 ok(A.$("tday").textContent.startsWith("Thursday, Dec 3"),"day rolled over to Thursday");
 A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/4-day streak/.test(A.toast()),"streak 4: "+A.toast());
 // add away for Fri Dec 4 via Settings
-A.click(A.$("p-build"));A.click(A.$("awayAddBtn"));A.$("awFrom").value="2026-12-04";A.change(A.$("awFrom"));A.$("awNote").value="Trip";A.click(A.byText("#buildBody button","Add away dates"));
+A.click(A.$("setBtn"));A.click(A.$("awayAddBtn"));A.$("awFrom").value="2026-12-04";A.change(A.$("awFrom"));A.$("awNote").value="Trip";A.click(A.byText("#modal button","Add away dates"));A.click(A.$("pclose"));
 s=A.S();ok(s.away.length===1&&s.away[0].from==="2026-12-04"&&s.away[0].to==="2026-12-04","away day saved (to = from)");
 nextDay();A.tick();A.click(A.$("p-dash"));                           // Fri Dec 4 (away)
 ok(A.$("tday").textContent.includes("Away"),"header says Away");
@@ -249,9 +253,24 @@ A.click(A.byLabel("#modal button","Use template Renovate shed"));
 s=A.S();const np2=s.goals.find(g=>g.id===np.id);ok(np2.phases.length===2&&np2.steps.length===4&&np2.steps.every(x=>!x.done&&!x.sched),"template applied (fresh steps)");
 A.click(A.byText("#modal .seg button","Done"));
 s=A.S();ok(s.goals.find(g=>g.id===np.id).claimed==="2026-12-06","status Done finishes the project");
+console.log("5b. Settings pop-up");
+A.click(A.$("setBtn"));ok(!A.$("modal").hidden&&A.$("popTitle").textContent==="Settings","⚙ opens Settings");
+ok(/Carrot 2\.0\.0-beta\.\d+/.test(A.$("modal").textContent)&&A.$("modal").querySelector(".whatsnew li"),"About shows the version and What's new");
+ok(/Account/.test(A.$("modal").textContent)&&/Coming later/.test(A.$("modal").textContent),"Account placeholder");
 A.click(A.$("th-dark"));ok(A.d.documentElement.getAttribute("data-theme")==="dark","dark theme applied");
 A.click(A.$("th-auto"));ok(!A.d.documentElement.hasAttribute("data-theme"),"back to device theme");
-ok(/Learn Spanish/.test(A.$("buildBody").textContent)&&/Trophy shelf/.test(A.$("buildBody").textContent),"trophy shelf in Settings");
+A.click(A.$("ac-6C5CE7"));ok(A.d.documentElement.style.getPropertyValue("--teal")==="#6C5CE7"&&A.w.localStorage.getItem("rewardgoals-accent")==="#6C5CE7","app colour applied and saved on the device");
+A.click(A.$("ac-169C93"));ok(A.d.documentElement.style.getPropertyValue("--teal")===""&&A.w.localStorage.getItem("rewardgoals-accent")==="","default colour restores the original");
+A.change(A.$("weekStartSel"),"0");ok(A.S().settings.weekStart===0,"week start set to Sunday (saved with the data)");
+A.click(A.$("pclose"));ok(A.$("modal").hidden,"Settings closes");
+A.click(A.$("p-plan"));A.click(A.$("pv-month"));
+{const hs=[...A.d.querySelectorAll("#page-plan .cal .wh")].map(x=>x.title);ok(hs[0]==="Sunday"&&hs[6]==="Saturday","month header starts Sunday: "+hs.join(","));
+ const c0=A.d.querySelector("#page-plan .cell").id.slice(5);ok(c0==="2026-11-29","first cell is Sunday Nov 29: "+c0);}
+A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"3");A.click(A.$("pclose"));
+{const c0=A.d.querySelector("#page-plan .cell").id.slice(5);ok(c0==="2026-11-25"&&A.d.querySelector("#page-plan .cal .wh").title==="Wednesday","any day works: Wednesday start, first cell Nov 25");
+ ok(A.d.querySelectorAll("#page-plan .cell").length%7===0,"still whole weeks");}
+A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"1");A.click(A.$("pclose"));A.click(A.$("p-build"));
+ok(/Learn Spanish/.test(A.$("buildBody").textContent)&&/Trophy shelf/.test(A.$("buildBody").textContent),"trophy shelf card in Build");
 // tier unlock + claim on the old goal (everything done)
 A.click(A.$("open-g1"));
 A.toggle(A.byLabel("#modal input","Learn scales"));
