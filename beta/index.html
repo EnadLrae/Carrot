@@ -128,6 +128,8 @@ ul.rows{list-style:none;margin:0;padding:0}
 .cnext span{overflow-wrap:anywhere}
 .cnext .due{color:var(--muted);font-weight:600}
 .cnext .due.over{color:var(--coral-ink)}
+.cnext.last span:not(.due){color:var(--muted);text-decoration:line-through}
+.cnext.last + .cnext{margin-top:6px}
 .dateline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .dateline input{width:auto;flex:0 1 200px}
 input[type=text],input[type=number],input[type=date],select,textarea{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:9px 11px;min-width:0;width:100%}
@@ -496,7 +498,7 @@ function merge(o){if(!o||typeof o!=="object")return;
     if(!Array.isArray(g.steps))g.steps=[];
     g.steps=g.steps.filter(s=>s&&typeof s==="object");
     g.steps.forEach(s=>{str(s,"id");if(!s.id)s.id=uid();str(s,"text");str(s,"doneOn");s.done=!!s.done;s.due=validDay(s.due)?s.due:"";
-      s.sched=validDay(s.sched)?s.sched:"";s.phase=typeof s.phase==="string"&&g.phases.some(p=>p.id===s.phase)?s.phase:""});
+      s.doneAt=s.done?Math.max(0,+s.doneAt||0):0;s.sched=validDay(s.sched)?s.sched:"";s.phase=typeof s.phase==="string"&&g.phases.some(p=>p.id===s.phase)?s.phase:""});
     if(!Array.isArray(g.tiers))g.tiers=[];
     g.tiers=g.tiers.filter(t=>t&&typeof t==="object");
     g.tiers.forEach(t=>{str(t,"id");if(!t.id)t.id=uid();str(t,"name");str(t,"claimed");t.trig=cleanTrig(t.trig)});
@@ -631,6 +633,9 @@ function orderedSteps(g){const ix={};g.steps.forEach((s,i)=>ix[s.id]=i);
     if(a.due&&b.due)return a.due.localeCompare(b.due)||ix[a.id]-ix[b.id];if(a.due)return -1;if(b.due)return 1;return ix[a.id]-ix[b.id]});
   return open.concat(g.steps.filter(s=>s.done))}
 function nextStep(g){return orderedSteps(g).find(s=>!s.done)||null}
+/* the step checked off most recently: exact time, else the day, else the later one in the list */
+function lastStep(g){let best=null,bi=-1;g.steps.forEach((s,i)=>{if(!s.done)return;
+  if(!best||s.doneAt>best.doneAt||(s.doneAt===best.doneAt&&(s.doneOn>best.doneOn||(s.doneOn===best.doneOn&&i>bi)))){best=s;bi=i}});return best}
 function goalDue(g){return !g.ongoing&&g.due?g.due:""}
 function dueInfo(day){const n=daysBetween(today(),day),d=parseDay(day);
   if(n<0)return {text:"Overdue by "+(-n)+(n===-1?" day":" days"),over:true};
@@ -718,7 +723,7 @@ function toggleHabit(id){const h=findHabit(id);if(!h)return;const g=findGoal(h.g
     toast([m,st].filter(Boolean).join(" ")||h.name+": "+habitMeta(h)+".")}
   save();render()}
 function toggleStep(gid,sid){const g=findGoal(gid);if(!g)return;const s=g.steps.find(s=>s.id===sid);if(!s)return;const before=snapshot(g);
-  s.done=!s.done;s.doneOn=s.done?today():"";
+  s.done=!s.done;s.doneOn=s.done?today():"";s.doneAt=s.done?Date.now():0;
   if(s.done){const m=unlockMsg(g,before);if(m)toast(m);
     else{const n=nextStep(g);toast(n?"Done. Next up: "+n.text+".":"All steps done.")}}
   save();render()}
@@ -992,6 +997,9 @@ function motionRow(g){const w=el("div","mot");const t=el("div","mt");t.appendChi
   if(pc){mt.appendChild(document.createTextNode(bits.length?" · ":""));mt.appendChild(el("span",pc.ok?"paceok":"pacebad",pc.text))}
   w.appendChild(mt);
   if(cph&&cph.waiting)w.appendChild(el("span","wait","Waiting on "+cph.waiting));
+  const ls=lastStep(g);
+  if(ls){const l=el("label","cnext last");l.appendChild(check(true,"Last done: "+ls.text+". Untick to undo",function(){toggleStep(g.id,ls.id)},"sm"));
+    l.appendChild(el("span",null,"Last: "+ls.text));if(ls.doneOn)l.appendChild(el("span","due",dayLabel(ls.doneOn)));w.appendChild(l)}
   const ns=nextStep(g);
   if(ns){const l=el("label","cnext");l.appendChild(check(false,ns.text,function(){toggleStep(g.id,ns.id)},"sm"));
     l.appendChild(el("span",null,"Next: "+ns.text));if(ns.sched)l.appendChild(el("span","due",dayLabel(ns.sched)));else if(ns.due)l.appendChild(dueSpan(ns.due));w.appendChild(l)}

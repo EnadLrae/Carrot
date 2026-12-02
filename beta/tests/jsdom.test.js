@@ -58,7 +58,8 @@ ok(A.$("tday").textContent.includes("Wednesday, Dec 2"),"header date is local: "
 ok(A.byText("#dashBody h2","Today")&&A.byText("#dashBody .name","Practice"),"Dashboard shows Today with habits");
 ok(A.byText("#dashBody h2","In motion")&&A.d.querySelector("#open-g1"),"Learn piano is In motion");
 ok(A.$("askCard").hidden,"Ask Carrot placeholder exists and is hidden");
-ok(A.d.querySelector('#dashBody .cnext span').textContent==="Next: Learn scales","next step shown");
+ok(A.d.querySelector('#dashBody .cnext:not(.last) span').textContent==="Next: Learn scales","next step shown");
+ok(A.d.querySelector('#dashBody .cnext.last span').textContent==="Last: Buy keyboard","last step shown for an old save (no tick time stored)");
 
 /* ---------- 2. add a project with phases ---------- */
 console.log("2. Build: add a project, phase, steps, phase reward, colour");
@@ -150,10 +151,10 @@ A.click(A.$("p-dash"));
 const rows=[...A.d.querySelectorAll("#dashBody .card:first-child .row .name")].map(n=>n.textContent);
 ok(rows.includes("Measure")&&rows.includes("Draw plan")&&!rows.includes("Call Sam"),"Today has today's steps only: "+rows.join(", "));
 ok(A.d.querySelector("#dashBody .card:first-child .row .dot").style.background!=="","rows have colour dots");
-A.toggle(A.byLabel("#dashBody input","Measure"));
-A.toggle(A.byLabel("#dashBody input","Draw plan"));
+A.toggle(A.byLabel("#dashBody input","Measure"));clock.now+=60000;
+A.toggle(A.byLabel("#dashBody input","Draw plan"));clock.now+=60000;
 ok(/Next up: Call Sam/.test(A.toast()),"phase still has Call Sam open: "+A.toast());
-A.click(A.$("p-plan"));A.toggle(A.byLabel("#page-plan input","Call Sam"));
+A.click(A.$("p-plan"));A.toggle(A.byLabel("#page-plan input","Call Sam"));clock.now+=60000;
 ok(A.toast().includes("Unlocked: Pizza night"),"phase reward unlocks: "+A.toast());
 A.click(A.$("p-dash"));
 ok(A.byText("#dashBody h2","Ready to claim"),"Ready to claim card shows");
@@ -161,6 +162,14 @@ A.click(A.byLabel("#dashBody button","Claim Pizza night"));
 s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.phases[0].claimed==="2026-12-02","phase reward claimed");
 ok(!A.byLabel("#dashBody button","Claim Pizza night")&&A.byLabel("#dashBody button","Claim Spa day"),"claimed reward leaves the card; other ready ones stay");
 ok(A.byText("#dashBody .name","Measure")&&A.d.querySelector("#dashBody .row.done"),"checked steps stay in Today, struck through");
+{function mot(){const m=[...A.d.querySelectorAll("#dashBody .mot")].find(x=>x.querySelector(".mname").textContent==="Renovate shed");
+   return {last:m.querySelector(".cnext.last span"),lastBox:m.querySelector(".cnext.last input"),next:m.querySelector(".cnext:not(.last) span"),nextBox:m.querySelector(".cnext:not(.last) input")}}
+ let m=mot();ok(m.last&&m.last.textContent==="Last: Call Sam"&&m.lastBox.checked,"In motion shows the last step done (ticked): "+(m.last&&m.last.textContent));
+ ok(m.next&&m.next.textContent==="Next: Buy timber","…and the next step: "+(m.next&&m.next.textContent));
+ A.toggle(m.lastBox);m=mot();s=A.S();P=s.goals.find(g=>g.id===P.id);
+ ok(!P.steps.find(x=>x.text==="Call Sam").done,"unticking Last undoes that step");
+ ok(m.last.textContent==="Last: Draw plan"&&m.next.textContent==="Next: Call Sam","after undo: Last falls back, the undone step is Next again");
+ A.toggle(m.nextBox);m=mot();ok(m.last.textContent==="Last: Call Sam","ticking it again puts it back as Last");}
 
 /* ---------- 4. streaks across fake days, away days excused ---------- */
 console.log("4. Streaks across days, away excused");
