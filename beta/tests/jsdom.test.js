@@ -195,7 +195,23 @@ A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/1-day streak/.test(A.to
  const ks=[...row.querySelectorAll(".strip i")].map(i=>i.className).join("");
  ok(ks==="dddadmd","7-day strip Tue–Mon = done,done,done,away,done,missed,done: "+ks);
  ok(/5 done, 1 missed/.test(row.querySelector(".strip").getAttribute("aria-label")),"strip has a spoken summary");
- ok(row.querySelector(".strip span:last-child").textContent==="M","today is last, labelled M");}
+ ok(row.querySelector(".strip > :last-child").textContent==="M","today is last, labelled M");}
+/* tap days in the strip: clear -> done -> pass -> clear */
+{function cls(d){return A.$("sd-h2-"+d).querySelector("i").className}
+ A.click(A.$("sd-h2-2026-12-06"));ok(cls("2026-12-06")==="d"&&/7-day streak/.test(A.toast()),"tap a missed day: done, streak repaired: "+A.toast());
+ A.click(A.$("sd-h2-2026-12-06"));ok(cls("2026-12-06")==="p"&&/6-day streak/.test(A.toast())&&A.S().habits.find(h=>h.id==="h2").pass.includes("2026-12-06"),"tap again: passed, excused (streak skips it): "+A.toast());
+ A.click(A.$("sd-h2-2026-12-06"));ok(cls("2026-12-06")==="m"&&/1-day streak/.test(A.toast()),"tap again: cleared back to missed: "+A.toast());
+ A.click(A.$("sd-h2-2026-12-04"));A.click(A.$("sd-h2-2026-12-04"));ok(cls("2026-12-04")==="a","away day cycles done -> clear (no pass needed)");
+ /* pass today from the habit pop-up */
+ A.click(A.$("openh-h2"));A.click(A.$("passToday"));let hh=A.S().habits.find(h=>h.id==="h2");
+ ok(hh.pass.includes("2026-12-07")&&!hh.log.includes("2026-12-07")&&/Passed today/.test(A.$("modal").textContent),"Pass today: excused, replaces the check-off");
+ ok(A.$("passToday").textContent==="Undo pass","button turns into Undo pass");
+ A.click(A.$("pclose"));
+ const pr=[...A.d.querySelectorAll("#dashBody .row")].find(r=>r.querySelector(".name").textContent==="Drink water");
+ ok(pr&&pr.classList.contains("passed")&&!pr.querySelector(".check").checked,"Today keeps the passed habit, marked passed");
+ A.toggle(pr.querySelector(".check"));hh=A.S().habits.find(h=>h.id==="h2");ok(!hh.pass.length&&!hh.log.includes("2026-12-07"),"ticking a passed habit undoes the pass");
+ A.toggle(A.byLabel("#dashBody input","Drink water"));ok(A.S().habits.find(h=>h.id==="h2").log.includes("2026-12-07"),"ticking again checks it off");
+ const ny=A.$("sd-h2-2026-12-08");ok(!ny,"no future days in the strip");}
 // carried-over steps: Buy timber was Thu Dec 3, not done -> shows on Mon with "from"
 const cm=[...A.d.querySelectorAll("#dashBody .row")].find(r=>r.querySelector(".name").textContent==="Buy timber");
 ok(cm&&/from/.test(cm.querySelector(".meta").textContent),"unfinished step carries over: "+(cm?cm.querySelector(".meta").textContent:"missing"));

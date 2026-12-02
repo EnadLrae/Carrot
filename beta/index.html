@@ -329,6 +329,13 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
 .strip i.o{border-style:dotted;opacity:.6}
 .strip i.a{background:var(--gold-soft);border-color:var(--gold)}
 .strip i.t{border-style:dashed;border-color:var(--muted)}
+.strip i.p{border-color:var(--violet);background:repeating-linear-gradient(135deg,var(--violet) 0 2px,transparent 2px 5px)}
+.strip.tap{gap:2px;margin-top:4px}
+.strip.tap button{border:0;background:none;padding:3px;border-radius:7px;display:grid;justify-items:center;gap:2px;font-size:11px;font-weight:700;line-height:1;color:var(--muted)}
+.strip.tap button:hover{background:var(--paper)}
+.strip.tap i{width:22px;height:22px;border-radius:6px}
+.row.passed .name{color:var(--muted)}
+.row.passed .name::after{content:" · passed";font-weight:400;font-size:14px}
 .gtile .strip{margin-top:8px}
 </style>
 </head>
@@ -514,6 +521,7 @@ function merge(o){if(!o||typeof o!=="object")return;
       h.log=log;h.totalBase=Math.max(0,Math.round(+h.total||0)-log.length);h.bestBase=Math.max(0,Math.round(+h.best||0))}
     h.log=Array.from(new Set(h.log.filter(x=>typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)))).sort();
     num(h,"totalBase");num(h,"bestBase");h.color=cleanColor(h.color);
+    h.pass=Array.isArray(h.pass)?Array.from(new Set(h.pass.filter(x=>validDay(x)&&!h.log.includes(x)))).sort():[];
     delete h.last;delete h.streak;delete h.best;delete h.total;delete h.prev});
   /* g.hab marks a goal that only holds one stand-alone habit (how the main app stores a habit). Older saves: a goal with
      one habit and nothing else is that habit's holder. */
@@ -556,25 +564,29 @@ function findHabit(id){return S.habits.find(h=>h.id===id)||null}
 function findGoal(id){return S.goals.find(g=>g.id===id)||null}
 function isWeekly(h){return h.sched.type==="weekly"}
 function isSched(h,s){return h.sched.type==="days"?h.sched.days.includes(wd(s)):true}
-function owes(h,s){return isSched(h,s)&&!isAway(s)}
+/* a passed day is excused for that one habit, the same way an away day is for all of them */
+function passedOn(h,s){return h.pass.includes(s)}
+function excused(h,s){return isAway(s)||passedOn(h,s)}
+function weekExcused(h,ws){for(let i=0;i<7;i++)if(excused(h,addDays(ws,i)))return true;return false}
+function owes(h,s){return isSched(h,s)&&!excused(h,s)}
 function doneOn(h,s){return h.log.includes(s)}
 function doneToday(h){return doneOn(h,today())}
 function weekCount(h,ws){const we=addDays(ws,6);return h.log.filter(x=>x>=ws&&x<=we).length}
 function thisWeek(h){return weekCount(h,weekStart(today()))}
-function dueToday(h){if(isAway(today()))return false;if(isWeekly(h))return doneToday(h)||thisWeek(h)<h.sched.n;return isSched(h,today())}
+function dueToday(h){if(excused(h,today()))return false;if(isWeekly(h))return doneToday(h)||thisWeek(h)<h.sched.n;return isSched(h,today())}
 function nextSchedDay(h){for(let i=1;i<=7;i++){const d=dayStr(i);if(owes(h,d))return i===1?"tomorrow":WDFULL[wd(d)]}return ""}
 function curStreak(h){const t0=today();let c=0,g=0;
   if(isWeekly(h)){let ws=weekStart(t0);if(weekCount(h,ws)>=h.sched.n)c++;ws=addDays(ws,-7);
-    while(g++<600&&h.log.length&&ws>=weekStart(h.log[0])){if(weekCount(h,ws)>=h.sched.n)c++;else if(!weekAway(ws))break;ws=addDays(ws,-7)}return c}
+    while(g++<600&&h.log.length&&ws>=weekStart(h.log[0])){if(weekCount(h,ws)>=h.sched.n)c++;else if(!weekExcused(h,ws))break;ws=addDays(ws,-7)}return c}
   if(isSched(h,t0)&&doneOn(h,t0))c++;
   let d=addDays(t0,-1);
-  while(g++<4000&&h.log.length&&d>=h.log[0]){if(isSched(h,d)){if(doneOn(h,d))c++;else if(!isAway(d))break}d=addDays(d,-1)}
+  while(g++<4000&&h.log.length&&d>=h.log[0]){if(isSched(h,d)){if(doneOn(h,d))c++;else if(!excused(h,d))break}d=addDays(d,-1)}
   return c}
 function bestStreak(h){let best=h.bestBase||0;if(!h.log.length)return best;const t0=today();let run=0,g=0;
   if(isWeekly(h)){let ws=weekStart(h.log[0]);const end=weekStart(t0);
-    while(ws<=end&&g++<600){if(weekCount(h,ws)>=h.sched.n){run++;if(run>best)best=run}else if(ws<end&&!weekAway(ws))run=0;ws=addDays(ws,7)}return best}
+    while(ws<=end&&g++<600){if(weekCount(h,ws)>=h.sched.n){run++;if(run>best)best=run}else if(ws<end&&!weekExcused(h,ws))run=0;ws=addDays(ws,7)}return best}
   let d=h.log[0];
-  while(d<=t0&&g++<5000){if(isSched(h,d)){if(doneOn(h,d)){run++;if(run>best)best=run}else if(d<t0&&!isAway(d))run=0}d=addDays(d,1)}
+  while(d<=t0&&g++<5000){if(isSched(h,d)){if(doneOn(h,d)){run++;if(run>best)best=run}else if(d<t0&&!excused(h,d))run=0}d=addDays(d,1)}
   return best}
 function totalDone(h){return h.log.length+(h.totalBase||0)}
 function habitVal(h){return h.kind==="total"?totalDone(h):curStreak(h)}
@@ -596,7 +608,8 @@ function schedText(h){const t=h.sched;
   return WEEK.filter(x=>ds.includes(x)).map(x=>WDN[x]).join(", ")}
 function targetText(h){const t=h.kind==="total"?h.target+" times total":h.target+"-"+unit(h)+" streak";return stepping(h)?t+", then +"+h.target+" each time":t}
 function habitMeta(h){const pre=[];
-  if(isAway(today())&&!doneToday(h))pre.push("Away today, excused");
+  if(passedOn(h,today()))pre.push("Passed today");
+  else if(isAway(today())&&!doneToday(h))pre.push("Away today, excused");
   else if(isWeekly(h))pre.push(thisWeek(h)+" of "+h.sched.n+" this week");
   else if(!isSched(h,today())&&!doneToday(h))pre.push("Off today, back "+nextSchedDay(h));
   let p;
@@ -616,7 +629,7 @@ function dayHabits(s){const r=[];S.habits.forEach(h=>{const g=findGoal(h.goal);i
 
 /* the last 7 days of one habit: done / missed / off / away / today (not yet) */
 function stripDays(h){const t=today(),r=[];for(let i=6;i>=0;i--){const d=addDays(t,-i);let k;
-    if(doneOn(h,d))k="d";else if(isAway(d))k="a";else if(d===t)k="t";else if(isWeekly(h)||!isSched(h,d))k="o";else k="m";r.push({d,k})}return r}
+    if(doneOn(h,d))k="d";else if(passedOn(h,d))k="p";else if(isAway(d))k="a";else if(d===t)k="t";else if(isWeekly(h)||!isSched(h,d))k="o";else k="m";r.push({d,k})}return r}
 /* ---------- goals, projects, phases, steps and reward tiers ---------- */
 function isProject(g){return g.kind==="project"}
 function gColor(g){if(g.color)return g.color;let x=0;for(let i=0;i<g.id.length;i++)x=(x*31+g.id.charCodeAt(i))|0;return SWATCH[Math.abs(x)%SWATCH.length][0]}
@@ -710,18 +723,29 @@ function stepsOn(day){return allSteps().filter(x=>x.s.sched===day)}
 /* Today: steps scheduled today, plus unfinished ones carried over from earlier days, plus earlier ones finished today */
 function todaySteps(){const t=today();return allSteps().filter(x=>x.s.sched&&(x.s.sched===t||(x.s.sched<t&&(!x.s.done||x.s.doneOn===t))))}
 function todayItems(){const items=[];
-  S.habits.forEach(h=>{const g=findGoal(h.goal);if(!g||g.claimed)return;if(dueToday(h)||doneToday(h))items.push({type:"h",h,g,done:doneToday(h)})});
+  S.habits.forEach(h=>{const g=findGoal(h.goal);if(!g||g.claimed)return;if(dueToday(h)||doneToday(h)||passedOn(h,today()))items.push({type:"h",h,g,done:doneToday(h)||passedOn(h,today()),pass:passedOn(h,today())})});
   todaySteps().forEach(x=>items.push({type:"s",s:x.s,g:x.g,done:x.s.done}));
   return items}
 
 /* ---------- actions ---------- */
 function toggleHabit(id){const h=findHabit(id);if(!h)return;const g=findGoal(h.goal);const before=g?snapshot(g):null;const t0=today();const stepBefore=nextTarget(h);
   if(doneToday(h))h.log=h.log.filter(x=>x!==t0);
+  else if(passedOn(h,t0)){h.pass=h.pass.filter(x=>x!==t0);toast(h.name+": pass undone.")}
   else{h.log.push(t0);h.log.sort();
     const m=g?unlockMsg(g,before):"";let st="";
     if(stepping(h)){const n=nextTarget(h);if(n>stepBefore){const hit=n-h.target;st=(h.kind==="total"?hit+" times":hit+"-"+unit(h)+" streak")+" hit. Next: "+n+"."}}
     toast([m,st].filter(Boolean).join(" ")||h.name+": "+habitMeta(h)+".")}
   save();render()}
+/* one day of one habit: "done" | "pass" | "" (clear). Today and the 6 days before only. */
+function setHabitDay(id,day,state){const h=findHabit(id);if(!h||!validDay(day)||day>today()||day<dayStr(-6))return;
+  const g=findGoal(h.goal),before=g?snapshot(g):null;
+  h.log=h.log.filter(x=>x!==day);h.pass=h.pass.filter(x=>x!==day);
+  if(state==="done"){h.log.push(day);h.log.sort()}else if(state==="pass"){h.pass.push(day);h.pass.sort()}
+  const m=state==="done"&&g?unlockMsg(g,before):"";
+  toast(m||dayLabel(day)+": "+(state==="done"?"done":state==="pass"?"passed (excused)":"cleared")+". "+h.name+": "+habitMeta(h)+".");save();render()}
+/* tap a day in the strip: clear → done → pass → clear (away days skip pass: already excused) */
+function cycleDay(id,day){const h=findHabit(id);if(!h)return;
+  const next=doneOn(h,day)?(isAway(day)?"":"pass"):passedOn(h,day)?"":"done";refocus="sd-"+id+"-"+day;setHabitDay(id,day,next)}
 function toggleStep(gid,sid){const g=findGoal(gid);if(!g)return;const s=g.steps.find(s=>s.id===sid);if(!s)return;const before=snapshot(g);
   s.done=!s.done;s.doneOn=s.done?today():"";s.doneAt=s.done?Date.now():0;
   if(s.done){const m=unlockMsg(g,before);if(m)toast(m);
@@ -745,10 +769,12 @@ function unfinish(gid){const g=findGoal(gid);if(!g)return;g.claimed="";g.status=
 function setStatus(g,st){if(st==="done"){finishGoal(g.id);return}g.status=st;refocus="st-"+st;save();render()}
 function newGoal(name,ongoing,kind){return {id:uid(),name,why:"",desc:"",tiers:[],steps:[],claimed:"",collapsed:false,ongoing:!!ongoing,due:"",
   hab:false,kind:kind==="project"?"project":"goal",color:"",start:kind==="project"?today():"",status:"active",big:false,phases:[]}}
+/* the one place a habit object is made: every field merge() expects */
+function newHabit(name,goal,kind,target,sched){return {id:uid(),name,goal,kind,target,sched,log:[],pass:[],totalBase:0,bestBase:0,color:""}}
 function readNew(){const n=$("goalName").value.trim();if(!n){$("goalName").focus();return ""}return n}
 function addQuickHabit(nm){const n=nm||readNew();if(!n)return;
   const g=newGoal(n,true);g.hab=true;S.goals.unshift(g);
-  S.habits.push({id:uid(),name:n,goal:g.id,kind:"streak",target:30,sched:cleanSched({type:"daily"}),log:[],totalBase:0,bestBase:0});
+  S.habits.push(newHabit(n,g.id,"streak",30,cleanSched({type:"daily"})));
   if(!nm){$("goalName").value="";refocus="goalName"}
   toast("Added "+n+": every day, aiming for a 30-day streak. Tap it to change.");save();render()}
 function addGoal(nm,kind){const n=nm||readNew();if(!n)return;
@@ -758,7 +784,7 @@ function delGoal(id){const g=findGoal(id);if(!g)return;S.goals=S.goals.filter(x=
   confirmDel="";if(openGoal===id)openGoal="";toast('Deleted "'+g.name+'"');save();render()}
 function addHabit(gid){const g=findGoal(gid);if(!g)return;const n=$("hn-"+gid).value.trim();if(!n){$("hn-"+gid).focus();return}
   const c=readConfig("cfgA-"+gid);if(!c)return;
-  S.habits.push({id:uid(),name:n,goal:gid,kind:c.kind,target:c.target,sched:c.sched,log:[],totalBase:0,bestBase:0});
+  S.habits.push(newHabit(n,gid,c.kind,c.target,c.sched));
   adding="";refocus="addHabitOpen";toast("Added "+n+": "+schedText(S.habits[S.habits.length-1]).toLowerCase()+".");save();render()}
 function delHabit(id){const h=findHabit(id);if(!h)return;const hold=standalone(h)?h.goal:"";S.habits=S.habits.filter(x=>x.id!==id);
   if(hold)S.goals=S.goals.filter(g=>g.id!==hold);if(openHabit===id){openHabit="";if(habitBack&&findGoal(habitBack))openGoal=habitBack;habitBack=""}confirmDel="";toast('Deleted "'+h.name+'"');save();render()}
@@ -847,10 +873,12 @@ function card(title,cls){const c=el("section","card"+(cls?" "+cls:""));if(title)
 function confirmRow(text,yes,fn,tag){const k=el(tag||"div","confirm");k.appendChild(el("p",null,text));
   const y=btn("btn danger",yes,null,fn);y.id="cfYes";k.appendChild(y);refocus=refocus||"cfYes";
   k.appendChild(btn("btn ghost","Cancel",null,function(){confirmDel="";render()}));return k}
-function strip(h){const w=el("span","strip"),days=stripDays(h),words={d:"done",m:"missed",o:"off",a:"away",t:"not yet"};
-  const done=days.filter(x=>x.k==="d").length,owed=days.filter(x=>x.k==="d"||x.k==="m").length;
-  w.setAttribute("role","img");w.setAttribute("aria-label","Last 7 days: "+done+" done"+(owed>done?", "+(owed-done)+" missed":""));
-  days.forEach(x=>{const s0=el("span");const i=el("i",x.k);i.title=dayLabel(x.d)+": "+words[x.k];s0.appendChild(i);s0.appendChild(document.createTextNode(WDN[wd(x.d)].charAt(0)));w.appendChild(s0)});
+function strip(h,tap){const w=el("span","strip"+(tap?" tap":"")),days=stripDays(h),words={d:"done",m:"missed",o:"off",a:"away",t:"not yet",p:"passed"};
+  const done=days.filter(x=>x.k==="d").length,owed=days.filter(x=>x.k==="d"||x.k==="m").length,ps=days.filter(x=>x.k==="p").length;
+  const sum="Last 7 days: "+done+" done"+(owed>done?", "+(owed-done)+" missed":"")+(ps?", "+ps+" passed":"");
+  if(tap){w.setAttribute("role","group");w.setAttribute("aria-label",sum+". Tap a day to mark it done, pass, or clear.")}else{w.setAttribute("role","img");w.setAttribute("aria-label",sum)}
+  days.forEach(x=>{const s0=tap?btn(null,null,dayLabel(x.d)+": "+words[x.k]+". Tap to change",function(){cycleDay(h.id,x.d)}):el("span");if(tap)s0.id="sd-"+h.id+"-"+x.d;
+    const i=el("i",x.k);i.title=dayLabel(x.d)+": "+words[x.k];s0.appendChild(i);s0.appendChild(document.createTextNode(WDN[wd(x.d)].charAt(0)));w.appendChild(s0)});
   return w}
 /* a text field that saves as you type without re-rendering (keeps focus) */
 function liveInput(id,val,ph,set,area){const i=area?el("textarea"):input(null,"",null);i.id=id;i.value=val||"";if(ph){i.placeholder=ph;i.setAttribute("aria-label",ph)}
@@ -972,11 +1000,11 @@ function readyItems(){const r=[];
 function stepMeta(g,s){const m=el("div","meta");let t=g.name;const p=findPhase(g,s.phase);if(p&&p.name)t+=" · "+p.name;
   if(!s.done&&s.sched&&s.sched<today())t+=" · from "+dayLabel(s.sched);m.appendChild(document.createTextNode(t));
   if(!s.done&&s.due){m.appendChild(document.createTextNode(" · "));m.appendChild(dueSpan(s.due))}return m}
-function todayRow(it){const li=el("li","row"+(it.done?" done":""));const label=it.type==="h"?it.h.name:it.s.text;
-  li.appendChild(check(it.done,label,function(){if(it.type==="h")toggleHabit(it.h.id);else toggleStep(it.g.id,it.s.id)}));
+function todayRow(it){const li=el("li","row"+(it.pass?" passed":it.done?" done":""));const label=it.type==="h"?it.h.name:it.s.text;
+  li.appendChild(check(it.done&&!it.pass,it.pass?label+" (passed today, tick to undo)":label,function(){if(it.type==="h")toggleHabit(it.h.id);else toggleStep(it.g.id,it.s.id)}));
   li.appendChild(dot(it.type==="h"?hColor(it.h):gColor(it.g),it.g.name));
   const b=el("div","body");b.appendChild(el("div","name",label));
-  if(it.type==="h"){b.appendChild(el("div","meta",(isSimple(it.g)?"":it.g.name+" · ")+habitMeta(it.h)));b.appendChild(bar(habitBar(it.h),"thin"+(habitGold(it.h)?" gold":"")));b.appendChild(strip(it.h))}
+  if(it.type==="h"){b.appendChild(el("div","meta",(isSimple(it.g)?"":it.g.name+" · ")+habitMeta(it.h)));b.appendChild(bar(habitBar(it.h),"thin"+(habitGold(it.h)?" gold":"")));b.appendChild(strip(it.h,true))}
   else b.appendChild(stepMeta(it.g,it.s));
   li.appendChild(b);
   const o=it.type==="h"?btn("ibtn","✎","Open "+it.h.name,function(){openHabitPop(it.h.id)}):btn("ibtn","✎","Open "+it.g.name,function(){openPop(it.g.id)});
@@ -1478,7 +1506,7 @@ function goalSheet(sh,g){const ttl=sheetHead(sh,g.name,closePop);const proj=isPr
   goalHabits(g).forEach(h=>{const li=el("li","row");
     li.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));li.appendChild(dot(hColor(h),null));
     const b=el("div","body");const nb=btn("mname",h.name,"Open habit "+h.name,function(){openHabitPop(h.id,g.id)});nb.id="hab-"+h.id;nb.style.fontSize="16px";b.appendChild(nb);
-    b.appendChild(el("div","meta",schedText(h)+". "+habitMeta(h)));b.appendChild(strip(h));li.appendChild(b);
+    b.appendChild(el("div","meta",schedText(h)+". "+habitMeta(h)));b.appendChild(strip(h,true));li.appendChild(b);
     li.appendChild(btn("ibtn","✎","Open habit "+h.name,function(){openHabitPop(h.id,g.id)}));ul.appendChild(li)});
   sh.appendChild(ul);
   if(adding==="habit"){const hf=el("div","form");const hn=input("hn-"+g.id,"","New habit, e.g. Practice 20 minutes");onEnter(hn,function(){addHabit(g.id)});
@@ -1504,8 +1532,10 @@ function habitSheet(sh,h){const g=findGoal(h.goal),alone=standalone(h);const ttl
   if(habitBack&&findGoal(habitBack)){const bk=btn("linkbtn","‹ Back to "+findGoal(habitBack).name,null,closeHabitPop);bk.style.marginTop="10px";sh.appendChild(bk)}
   /* today + history */
   const top=el("div","row");top.style.borderBottom="0";top.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));
-  const tb=el("div","body");tb.appendChild(el("div","name",doneToday(h)?"Done today":isAway(today())?"Away today, excused":dueToday(h)?"Not done yet today":"Not due today"));
-  tb.appendChild(el("div","meta",habitMeta(h)));tb.appendChild(bar(habitBar(h),"thin"+(habitGold(h)?" gold":"")));tb.appendChild(strip(h));
+  const tb=el("div","body");tb.appendChild(el("div","name",doneToday(h)?"Done today":passedOn(h,today())?"Passed today (excused)":isAway(today())?"Away today, excused":dueToday(h)?"Not done yet today":"Not due today"));
+  tb.appendChild(el("div","meta",habitMeta(h)));tb.appendChild(bar(habitBar(h),"thin"+(habitGold(h)?" gold":"")));tb.appendChild(strip(h,true));
+  const tn=el("p","addnote","Tap a day to mark it done, pass (excused, keeps your streak), or clear.");tn.style.margin="4px 0 0";tb.appendChild(tn);
+  const pt=passedOn(h,today());const pb=btn("btn ghost sm",pt?"Undo pass":"Pass today",null,function(){refocus="passToday";setHabitDay(h.id,today(),pt?"":"pass")});pb.id="passToday";tb.appendChild(pb);
   tb.appendChild(el("div","meta","Current streak "+curStreak(h)+" "+unit(h)+(curStreak(h)===1?"":"s")+" · Best "+bestStreak(h)+" · Total "+totalDone(h)));
   top.appendChild(tb);sh.appendChild(top);
   /* name, colour */
