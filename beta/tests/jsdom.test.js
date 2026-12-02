@@ -92,6 +92,7 @@ ok(s.templates.length===1&&s.templates[0].phases.length===2&&s.templates[0].step
 A.click(A.$("pclose"));
 ok(A.$("modal").hidden,"sheet closes");
 ok(A.d.querySelectorAll("#buildBody .gtile").length===3,"Build lists all three");
+ok(A.d.querySelectorAll("#buildBody .gtile .strip").length===1,"habit tile in Build has a 7-day strip");
 A.click(A.$("flt-projects"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Projects");
 A.click(A.$("flt-habits"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Habits (the water habit)");
 A.click(A.$("flt-all"));
@@ -153,6 +154,11 @@ nextDay();A.tick();                                                  // Sat Dec 
 A.toggle(A.byLabel("#dashBody input","Practice"));A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/5-day streak/.test(A.toast()),"away day did not break the streak: "+A.toast());
 nextDay();A.tick();nextDay();A.tick();                               // Mon Dec 7, missed Sun
 A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/1-day streak/.test(A.toast()),"a missed normal day does break it: "+A.toast());
+{const row=[...A.d.querySelectorAll("#dashBody .row")].find(r=>r.querySelector(".name").textContent==="Drink water");
+ const ks=[...row.querySelectorAll(".strip i")].map(i=>i.className).join("");
+ ok(ks==="dddadmd","7-day strip Tue–Mon = done,done,done,away,done,missed,done: "+ks);
+ ok(/5 done, 1 missed/.test(row.querySelector(".strip").getAttribute("aria-label")),"strip has a spoken summary");
+ ok(row.querySelector(".strip span:last-child").textContent==="M","today is last, labelled M");}
 // carried-over steps: Buy timber was Thu Dec 3, not done -> shows on Mon with "from"
 const cm=[...A.d.querySelectorAll("#dashBody .row")].find(r=>r.querySelector(".name").textContent==="Buy timber");
 ok(cm&&/from/.test(cm.querySelector(".meta").textContent),"unfinished step carries over: "+(cm?cm.querySelector(".meta").textContent:"missing"));

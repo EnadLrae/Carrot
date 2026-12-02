@@ -318,6 +318,16 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
 .wait{display:inline-block;font-size:13px;font-weight:700;color:var(--violet);border:1px solid var(--violet);border-radius:999px;padding:2px 8px;margin-top:4px}
 .flab{font-size:13px;font-weight:700;color:var(--muted)}
 .fcol{display:grid;gap:3px;flex:1 1 140px}
+/* 7-day strip: last 7 days of one habit, oldest first, today last */
+.strip{display:flex;gap:4px;margin-top:6px;align-items:flex-end}
+.strip span{display:grid;justify-items:center;gap:2px;font-size:10px;line-height:1;color:var(--muted);font-weight:700}
+.strip i{display:block;width:14px;height:14px;border-radius:4px;border:2px solid var(--line);box-sizing:border-box}
+.strip i.d{background:var(--teal);border-color:var(--teal)}
+.strip i.m{border-color:var(--coral)}
+.strip i.o{border-style:dotted;opacity:.6}
+.strip i.a{background:var(--gold-soft);border-color:var(--gold)}
+.strip i.t{border-style:dashed;border-color:var(--muted)}
+.gtile .strip{margin-top:8px}
 </style>
 </head>
 <body>
@@ -597,6 +607,9 @@ function habitMeta(h){const pre=[];
 function dayHabits(s){const r=[];S.habits.forEach(h=>{const g=findGoal(h.goal);if(!g||g.claimed)return;
   if(doneOn(h,s)||(!isWeekly(h)&&owes(h,s)))r.push(h)});return r}
 
+/* the last 7 days of one habit: done / missed / off / away / today (not yet) */
+function stripDays(h){const t=today(),r=[];for(let i=6;i>=0;i--){const d=addDays(t,-i);let k;
+    if(doneOn(h,d))k="d";else if(isAway(d))k="a";else if(d===t)k="t";else if(isWeekly(h)||!isSched(h,d))k="o";else k="m";r.push({d,k})}return r}
 /* ---------- goals, projects, phases, steps and reward tiers ---------- */
 function isProject(g){return g.kind==="project"}
 function gColor(g){if(g.color)return g.color;let x=0;for(let i=0;i<g.id.length;i++)x=(x*31+g.id.charCodeAt(i))|0;return SWATCH[Math.abs(x)%SWATCH.length][0]}
@@ -802,6 +815,11 @@ function card(title,cls){const c=el("section","card"+(cls?" "+cls:""));if(title)
 function confirmRow(text,yes,fn,tag){const k=el(tag||"div","confirm");k.appendChild(el("p",null,text));
   const y=btn("btn danger",yes,null,fn);y.id="cfYes";k.appendChild(y);refocus=refocus||"cfYes";
   k.appendChild(btn("btn ghost","Cancel",null,function(){confirmDel="";render()}));return k}
+function strip(h){const w=el("span","strip"),days=stripDays(h),words={d:"done",m:"missed",o:"off",a:"away",t:"not yet"};
+  const done=days.filter(x=>x.k==="d").length,owed=days.filter(x=>x.k==="d"||x.k==="m").length;
+  w.setAttribute("role","img");w.setAttribute("aria-label","Last 7 days: "+done+" done"+(owed>done?", "+(owed-done)+" missed":""));
+  days.forEach(x=>{const s0=el("span");const i=el("i",x.k);i.title=dayLabel(x.d)+": "+words[x.k];s0.appendChild(i);s0.appendChild(document.createTextNode(WDN[wd(x.d)].charAt(0)));w.appendChild(s0)});
+  return w}
 /* a text field that saves as you type without re-rendering (keeps focus) */
 function liveInput(id,val,ph,set,area){const i=area?el("textarea"):input(null,"",null);i.id=id;i.value=val||"";if(ph){i.placeholder=ph;i.setAttribute("aria-label",ph)}
   i.addEventListener("input",function(){set(i.value);save()});return i}
@@ -926,7 +944,7 @@ function todayRow(it){const li=el("li","row"+(it.done?" done":""));const label=i
   li.appendChild(check(it.done,label,function(){if(it.type==="h")toggleHabit(it.h.id);else toggleStep(it.g.id,it.s.id)}));
   li.appendChild(dot(gColor(it.g),it.g.name));
   const b=el("div","body");b.appendChild(el("div","name",label));
-  if(it.type==="h"){b.appendChild(el("div","meta",(isSimple(it.g)?"":it.g.name+" · ")+habitMeta(it.h)));b.appendChild(bar(habitBar(it.h),"thin"+(habitGold(it.h)?" gold":"")))}
+  if(it.type==="h"){b.appendChild(el("div","meta",(isSimple(it.g)?"":it.g.name+" · ")+habitMeta(it.h)));b.appendChild(bar(habitBar(it.h),"thin"+(habitGold(it.h)?" gold":"")));b.appendChild(strip(it.h))}
   else b.appendChild(stepMeta(it.g,it.s));
   li.appendChild(b);
   const o=btn("ibtn","✎","Open "+it.g.name,function(){openPop(it.g.id)});li.appendChild(o);return li}
@@ -1134,6 +1152,7 @@ function goalTile(g){const b=btn("gtile",null,null,function(){openPop(g.id)});b.
     if(g.steps.length)parts.push(stepsDone(g)+" of "+g.steps.length+" steps");
     meta=parts.join(". ")}
   b.appendChild(el("span","meta",meta));
+  if(isSimple(g))b.appendChild(strip(hs[0]));
   const cp=cardProg(g),pc=pace(g);
   if(cp){const p=el("span","prog");p.appendChild(bar(cp.pct,finishable(g)?"gold":""));p.appendChild(el("b",null,Math.round(cp.pct*100)+"%"));b.appendChild(p);
     if(pc)b.appendChild(el("span","meta "+(pc.ok?"paceok":"pacebad"),pc.text));
@@ -1423,7 +1442,7 @@ function goalSheet(sh,g){const ttl=sheetHead(sh,g.name,closePop);const proj=isPr
       li.appendChild(f);refocus=refocus||"eh-"+h.id}
     else{li.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));
       const b=el("div","body");b.appendChild(el("div","name",h.name));b.appendChild(el("div","meta",schedText(h)+". Target: "+targetText(h)+"."));
-      b.appendChild(el("div","meta",habitMeta(h)));li.appendChild(b);
+      b.appendChild(el("div","meta",habitMeta(h)));b.appendChild(strip(h));li.appendChild(b);
       const a=el("div","acts");a.appendChild(btn("ibtn","✎","Edit "+h.name,function(){editing=h.id;confirmDel="";render()}));
       a.appendChild(btn("ibtn","×","Delete "+h.name,function(){confirmDel=h.id;render()}));li.appendChild(a)}
     ul.appendChild(li);
