@@ -290,7 +290,16 @@ A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"0");A.click(A.$("pclose"));
  A.$("top3in").value="Sunday thing";A.enter(A.$("top3in"));const wk=A.S().plan.week;
  ok(wk["2026-12-07"].length===2&&!wk["2026-12-06"],"adding goes into the existing list for that week (no duplicate list)");}
 A.click(A.$("setBtn"));A.change(A.$("weekStartSel"),"1");A.click(A.$("pclose"));A.click(A.$("p-build"));
-ok(/Learn Spanish/.test(A.$("buildBody").textContent)&&/Trophy shelf/.test(A.$("buildBody").textContent),"trophy shelf card in Build");
+console.log("5c. Trophy button + latest win");
+A.click(A.$("p-dash"));
+{const n=+A.$("trophyCount").textContent;ok(n===2&&/2 trophies/.test(A.$("trophyBtn").getAttribute("aria-label")),"header 🏆 shows the trophy count: "+n);
+ ok(A.$("latestWin")&&/Learn Spanish/.test(A.$("latestWin").textContent),"Dashboard shows the latest win: "+(A.$("latestWin")&&A.$("latestWin").textContent));
+ A.click(A.$("latestWin"));ok(/Trophy shelf · 2/.test(A.$("popTitle").textContent)&&A.d.querySelectorAll("#modal .trophy").length===2,"latest win opens the trophy shelf with all trophies");
+ A.click(A.byLabel("#modal button","Put back Pizza night"));ok(A.$("trophyCount").textContent==="1"&&A.d.querySelectorAll("#modal .trophy").length===1,"Put back updates the shelf and the count");
+ A.click(A.$("pclose"));A.click(A.$("trophyBtn"));ok(!A.$("modal").hidden&&/Trophy shelf/.test(A.$("popTitle").textContent),"🏆 button opens the shelf from the header");
+ A.click(A.$("pclose"));ok(A.$("modal").hidden,"closes");
+ ok(!/Trophy shelf/.test(A.$("buildBody").textContent),"no duplicate trophy card in Build");
+ A.click(A.byLabel("#dashBody button","Claim Pizza night"));ok(A.$("trophyCount").textContent==="2","claiming again counts it");}
 // tier unlock + claim on the old goal (everything done)
 A.click(A.$("open-g1"));
 A.toggle(A.byLabel("#modal input","Learn scales"));

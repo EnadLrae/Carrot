@@ -325,7 +325,16 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
 .wait{display:inline-block;font-size:13px;font-weight:700;color:var(--violet);border:1px solid var(--violet);border-radius:999px;padding:2px 8px;margin-top:4px}
 .flab{font-size:13px;font-weight:700;color:var(--muted)}
 .fcol{display:grid;gap:3px;flex:1 1 140px}
-.ibtn.gear{font-size:22px;width:42px;height:42px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;align-self:flex-start;margin-top:4px}
+header{flex-wrap:nowrap;align-items:flex-start}
+header > div:first-child{flex:1;min-width:0}
+.hbtns{display:flex;gap:8px;flex:none;margin-top:2px}
+.tbtn{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;font:800 17px/1 "Bricolage Grotesque",sans-serif}
+.tbtn span{font-size:19px}
+.latest{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--gold-soft);color:var(--gold-ink);border:1px solid var(--gold);border-radius:14px;padding:9px 14px;margin-bottom:16px;font-weight:600}
+.latest b{font-family:"Bricolage Grotesque",sans-serif;font-size:16px;overflow-wrap:anywhere}
+.latest .lw{flex:1;min-width:0}
+.latest .more{font-size:14px;text-decoration:underline;text-underline-offset:3px;flex:none}
+.ibtn.gear{font-size:22px;width:42px;height:42px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px}
 .soon{display:grid;gap:2px;background:var(--paper);border-radius:12px;padding:10px 12px;color:var(--muted);font-size:14px}
 .soon b{color:var(--ink);font-size:15px}
 .about{margin:4px 0 6px;font-size:15px}
@@ -359,7 +368,10 @@ footer{color:var(--muted);font-size:13px;text-align:center;margin-top:24px}
       <h1>Carrot<span class="beta">BETA</span></h1>
       <div id="tday"></div>
     </div>
-    <button type="button" class="ibtn gear" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
+    <div class="hbtns">
+      <button type="button" class="tbtn" id="trophyBtn" aria-label="Trophy shelf" title="Trophy shelf"><span aria-hidden="true">🏆</span><b id="trophyCount">0</b></button>
+      <button type="button" class="ibtn gear" id="setBtn" aria-label="Settings" title="Settings">⚙</button>
+    </div>
   </header>
   <nav role="tablist" aria-label="Pages">
     <button type="button" role="tab" id="p-dash" aria-selected="true">Dashboard</button>
@@ -418,8 +430,9 @@ const WDFULL=DAYS;
 const WEEK=[1,2,3,4,5,6,0]; // Monday-first
 const SWATCH=[["#169C93","Teal"],["#6C5CE7","Violet"],["#FF6B6B","Coral"],["#E0A800","Gold"],["#3D6FB6","Navy blue"],["#2FA36B","Green"],["#D9568F","Pink"]];
 /* RELEASE STEP: bump APP_VERSION here AND VERSION in sw.js ("carrotbeta-" + APP_VERSION); add a CHANGES entry. The tests check they match. */
-const APP_VERSION="2.0.0-beta.8";
+const APP_VERSION="2.0.0-beta.9";
 const CHANGES=[
+  {v:"2.0.0-beta.9",date:"2026-12-02",items:["🏆 Trophy button in the header with your trophy count; it opens the trophy shelf","Your latest win shows at the top of the Dashboard"]},
   {v:"2.0.0-beta.8",date:"2026-12-02",items:["Dashboard shows projects that haven't started yet, with a Start button"]},
   {v:"2.0.0-beta.7",date:"2026-12-02",items:["The Week view starts on the day you choose in Settings; the weekly review sits on the last day of your week"]},
   {v:"2.0.0-beta.6",date:"2026-12-02",items:["Settings button (⚙) with app colour, theme, calendar, away dates, templates and backup","Choose the day the month calendar starts on","App version and this What's new list"]},
@@ -442,8 +455,8 @@ let reviewWs="";       // week start whose weekly review pop-out is open
 let pickBig=false;     // year view: big-goal picker open
 let awayAdd=false;     // settings: add-away form open
 let settingsOpen=false;// settings pop-up open
+let trophiesOpen=false;// trophy shelf pop-up open
 let showAllChanges=false;
-let trophyOpen=false;  // settings: trophy list expanded
 let editing="";        // id of habit/step/tier/phase whose edit form is open
 let confirmDel="";     // id waiting for an inline delete confirmation
 let refocus="";        // element id to focus after render
@@ -999,6 +1012,7 @@ function renderTop(){
   lastDay=today();
   const d=new Date(),items=todayItems(),n=items.filter(x=>x.done).length;
   $("tday").textContent=DAYS[d.getDay()]+", "+MON[d.getMonth()]+" "+d.getDate()+(items.length?". "+n+" of "+items.length+" done today":"")+(isAway(today())?". Away":"");
+  const tc=trophyRows().length;$("trophyCount").textContent=String(tc);$("trophyBtn").setAttribute("aria-label","Trophy shelf, "+tc+(tc===1?" trophy":" trophies"));
   ["dash","plan","build"].forEach(p=>{$("p-"+p).setAttribute("aria-selected",String(page===p));$("page-"+p).hidden=page!==p});
   $("dashBody").innerHTML="";$("page-plan").innerHTML="";$("buildBody").innerHTML="";
   if(page==="dash")renderDash();else if(page==="plan")renderPlan();else renderBuild();
@@ -1010,6 +1024,10 @@ function renderDash(){const P=$("dashBody");
     e.appendChild(el("p",null,"Start a project, a goal with rewards, or a habit to build."));
     e.appendChild(btn("btn","Start something new",null,function(){refocus="goalName";setPage("build")}));P.appendChild(e);return}
   /* Today */
+  const tr=trophyRows();
+  if(tr.length){const lw=btn("latest",null,"Latest win: "+tr[0].title+". Open the trophy shelf",openTrophies);lw.id="latestWin";lw.appendChild(el("span",null,"🏆"));
+    const t0=el("span","lw");t0.appendChild(el("b",null,tr[0].title));t0.appendChild(document.createTextNode(" · "+dayLabel(tr[0].day)));lw.appendChild(t0);
+    lw.appendChild(el("span","more",tr.length>1?"All "+tr.length:"Shelf"));P.appendChild(lw)}
   const items=todayItems(),c=card(null);const hd=el("div","chead");hd.appendChild(el("h2",null,"Today"));
   if(items.length)hd.appendChild(el("span","cnt",items.filter(x=>x.done).length+" of "+items.length+" done"));c.appendChild(hd);
   const aw=awayOn(today());if(aw)c.appendChild(el("p","awaynote","Away"+(aw.note?": "+aw.note:"")+". Habits are excused today."));
@@ -1253,8 +1271,7 @@ function renderBuild(){const B=$("buildBody");
     if(!gr[2].length)B.appendChild(el("p","hint","None yet. Add one above."));
     gr[2].forEach(x=>{B.appendChild(gr[0]==="habits"?habitTile(x):goalTile(x));shown++})});
   if(buildFilter==="all"&&!shown)B.appendChild(el("p","hint","Nothing yet. Add a project, goal or habit above."));
-  B.appendChild(somedayCard("sdB"));
-  B.appendChild(trophyCard())}
+  B.appendChild(somedayCard("sdB"))}
 function goalTile(g){const b=btn("gtile",null,null,function(){openPop(g.id)});b.id="open-"+g.id;
   const nm=el("span","gtn");nm.appendChild(dot(gColor(g),null));nm.appendChild(document.createTextNode(g.name));
   if(isProject(g)&&g.status!=="active")nm.appendChild(el("span","kchip",statusName(g)));nm.appendChild(kindChip(g));b.appendChild(nm);
@@ -1297,13 +1314,16 @@ function trophyRows(){const rows=[];
     g.phases.filter(p=>p.claimed&&p.reward).forEach(p=>rows.push({day:p.claimed,title:p.reward,meta:"Earned "+shortDay(p.claimed)+" for "+(p.name||"a phase")+" · "+g.name,label:"Put back "+p.reward,fn:function(){unclaimPhase(g.id,p.id)}}));
     if(g.claimed&&!g.tiers.some(t=>t.claimed))rows.push({day:g.claimed,title:g.name,meta:"Finished "+shortDay(g.claimed),label:"Put back "+g.name,fn:function(){unfinish(g.id)}})});
   return rows.sort((a,b)=>b.day.localeCompare(a.day))}
-function trophyCard(){const c=card(null);const rows=trophyRows();c.appendChild(el("h2",null,"Trophy shelf"+(rows.length?" · "+rows.length:"")));
-  if(!rows.length)c.appendChild(el("p","addnote","Claimed rewards and finished projects land here."));
-  else{(trophyOpen?rows:rows.slice(0,3)).forEach(x=>{const r=el("div","trophy");r.appendChild(el("span",null,"🏆"));
-      const b=el("div","body");b.appendChild(el("b",null,x.title));b.appendChild(el("div","meta",x.meta));r.appendChild(b);
-      r.appendChild(btn("btn ghost","Put back",x.label,x.fn));c.appendChild(r)});
-    if(rows.length>3){const tb=btn("linkbtn",trophyOpen?"Show fewer":"Show all "+rows.length,null,function(){trophyOpen=!trophyOpen;refocus="trophyMore";render()});tb.id="trophyMore";c.appendChild(tb)}}
-  return c}
+/* trophy shelf pop-up (🏆 in the header): every claimed reward and finished goal, newest first */
+function trophySheet(sh){const rows=trophyRows();sheetHead(sh,"Trophy shelf"+(rows.length?" · "+rows.length:""),closeTrophies);
+  if(!rows.length){const e=el("div","empty");e.appendChild(el("p",null,"Nothing here yet. Claimed rewards and finished projects and goals land here."));sh.appendChild(e)}
+  rows.forEach(x=>{const r=el("div","trophy");r.appendChild(el("span",null,"🏆"));
+    const b=el("div","body");b.appendChild(el("b",null,x.title));b.appendChild(el("div","meta",x.meta));r.appendChild(b);
+    r.appendChild(btn("btn ghost","Put back",x.label,x.fn));sh.appendChild(r)});
+  if(rows.length)sh.appendChild(el("p","addnote","Put back returns a reward to ready-to-claim, or a finished project or goal to your lists."));
+  const ft=el("div","sfoot");ft.appendChild(el("span"));ft.appendChild(btn("btn","Done",null,closeTrophies));sh.appendChild(ft)}
+function openTrophies(){trophiesOpen=true;settingsOpen=false;openGoal="";openHabit="";reviewWs="";editing="";confirmDel="";refocus="pclose";render()}
+function closeTrophies(){trophiesOpen=false;refocus="trophyBtn";render()}
 /* Settings pop-up (⚙ in the header). Appearance is per device; calendar settings travel with the data and backups. */
 function settingsSheet(sh){sheetHead(sh,"Settings",closeSettings);
   /* appearance */
@@ -1361,14 +1381,14 @@ function settingsSheet(sh){sheetHead(sh,"Settings",closeSettings);
   sh.appendChild(wn);
   const ft=el("div","sfoot");ft.appendChild(el("span"));ft.appendChild(btn("btn","Done",null,closeSettings));sh.appendChild(ft)}
 function fieldNode(label,node,note){const f=el("div","fld");f.appendChild(el("label",null,label));f.appendChild(node);if(note)f.appendChild(el("div","note",note));return f}
-function openSettings(){settingsOpen=true;openGoal="";openHabit="";reviewWs="";editing="";confirmDel="";awayAdd=false;refocus="pclose";render()}
+function openSettings(){settingsOpen=true;trophiesOpen=false;openGoal="";openHabit="";reviewWs="";editing="";confirmDel="";awayAdd=false;refocus="pclose";render()}
 function closeSettings(){settingsOpen=false;confirmDel="";awayAdd=false;refocus="setBtn";render()}
 
 /* ---------- backup: export to a file (or a copy box), import replaces everything ---------- */
 function openBackup(){bkOpen=true;bkMode="";bkPending=null;bkText="";refocus="exportBtn";render()}
 function closeBackup(){bkOpen=false;bkMode="";bkPending=null;bkText="";refocus=settingsOpen?"bkSettings":"backupLink";render()}
 function renderBkModal(){const M=$("bkModal");M.hidden=!bkOpen;
-  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs&&!openHabit&&!settingsOpen)document.body.classList.remove("modal-open")}}
+  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs&&!openHabit&&!settingsOpen&&!trophiesOpen)document.body.classList.remove("modal-open")}}
 function goalWord(n){return n+(n===1?" item":" items")}
 function exportData(){return JSON.stringify({app:"rewardgoals",exported:today(),state:S},null,1)}
 async function doExport(){const data=exportData(),name="carrot-"+today()+".json";
@@ -1398,7 +1418,7 @@ function pickFile(){const f=$("bkFile");if(f){f.value="";f.click()}}
 function fileChosen(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=function(){checkBackup(r.result)};r.onerror=function(){toast("Couldn't read that file.")};r.readAsText(f)}
 function doImport(){if(!bkPending)return;const o=bkPending;bkPending=null;
-  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";openHabit="";habitBack="";reviewWs="";settingsOpen=false;editing="";confirmDel="";adding="";bkMode="";
+  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";openHabit="";habitBack="";reviewWs="";settingsOpen=false;trophiesOpen=false;editing="";confirmDel="";adding="";bkMode="";
   save();refocus="importBtn";render();toast("Imported "+goalWord(S.goals.length)+".")}
 function snapRow(A,label,o,from){const n=o.goals.filter(g=>g&&typeof g==="object"&&!g.ex).length;
   const row=el("div","snap");row.appendChild(el("span",null,label+" · "+goalWord(n)));
@@ -1430,13 +1450,13 @@ function renderBackup(){const A=$("backupArea");A.innerHTML="";
 /* ---------- pop-outs: one goal/project, or the weekly review ---------- */
 function renderModal(){const M=$("modal");const hb=openHabit?findHabit(openHabit):null;if(openHabit&&!hb)openHabit="";
   const g=!hb&&openGoal?findGoal(openGoal):null;
-  const key=settingsOpen?"settings":hb?"h"+hb.id:g?g.id:reviewWs?"rev"+reviewWs:"";
+  const key=trophiesOpen?"trophies":settingsOpen?"settings":hb?"h"+hb.id:g?g.id:reviewWs?"rev"+reviewWs:"";
   const old=M.querySelector(".sheet"),scroll=old&&M.dataset.k===key?old.scrollTop:0;
   if(g&&g.claimed)openGoal="";
-  if(!settingsOpen&&!hb&&(!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
+  if(!trophiesOpen&&!settingsOpen&&!hb&&(!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
   M.innerHTML="";M.dataset.k=key;M.hidden=false;document.body.classList.add("modal-open");
   const sh=el("div","sheet");sh.setAttribute("role","dialog");sh.setAttribute("aria-modal","true");sh.setAttribute("aria-labelledby","popTitle");
-  if(settingsOpen)settingsSheet(sh);else if(hb)habitSheet(sh,hb);else if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
+  if(trophiesOpen)trophySheet(sh);else if(settingsOpen)settingsSheet(sh);else if(hb)habitSheet(sh,hb);else if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
   M.appendChild(sh);sh.scrollTop=scroll}
 function sheetHead(sh,title,close){const hd=el("div","shead");const ttl=el("h2",null,title);ttl.id="popTitle";hd.appendChild(ttl);
   const x=btn("ibtn","×","Close",close);x.id="pclose";hd.appendChild(x);sh.appendChild(hd);return ttl}
@@ -1705,9 +1725,11 @@ $("bkDone").addEventListener("click",closeBackup);
 $("bkModal").addEventListener("click",function(e){if(e.target===$("bkModal"))closeBackup()});
 $("importBtn").addEventListener("click",function(){bkMode="in";bkPending=null;refocus="bkChoose";render()});
 $("setBtn").addEventListener("click",openSettings);
-$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(settingsOpen)closeSettings();else if(openHabit)closeHabitPop();else if(openGoal)closePop();else if(reviewWs)closeReview()}});
+$("trophyBtn").addEventListener("click",openTrophies);
+$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(trophiesOpen)closeTrophies();else if(settingsOpen)closeSettings();else if(openHabit)closeHabitPop();else if(openGoal)closePop();else if(reviewWs)closeReview()}});
 document.addEventListener("keydown",function(e){if(e.key!=="Escape")return;
   if(bkOpen){if(bkMode){refocus=bkMode==="out"?"exportBtn":"importBtn";bkMode="";bkPending=null;bkText="";render()}else closeBackup();return}
+  if(trophiesOpen){closeTrophies();return}
   if(settingsOpen){if(confirmDel||awayAdd){confirmDel="";awayAdd=false;render()}else closeSettings();return}
   if(openHabit){if(confirmDel){confirmDel="";render()}else closeHabitPop();return}
   if(openGoal){if(editing||confirmDel||adding){refocus=adding==="tier"?"addTierBtn":adding==="habit"?"addHabitOpen":"";editing="";confirmDel="";adding="";render()}else closePop();return}
