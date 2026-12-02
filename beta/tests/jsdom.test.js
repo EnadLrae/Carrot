@@ -1,8 +1,14 @@
-/* jsdom tests for Carrot beta. Run from anywhere: npm i jsdom@24 && node beta/tests/jsdom.test.js */
+/* jsdom tests for Carrot. Run from anywhere: npm i jsdom@24, then
+     node beta/tests/jsdom.test.js        (tests /beta/)
+     node beta/tests/jsdom.test.js main   (tests the main app at /)
+   Section 6 opens the data in the old v1 app (fixtures/carrot-v1.html): phones that haven't updated yet. */
 const {JSDOM}=require("jsdom");const fs=require("fs");const path=require("path");
 const ROOT=path.join(__dirname,"..","..");
-const BETA=fs.readFileSync(path.join(ROOT,"beta/index.html"),"utf8");
-const MAIN=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
+const TARGET=process.argv[2]==="main"?"main":"beta";
+const DIR=TARGET==="main"?"":"beta/",APPURL="https://x.github.io/Carrot/"+DIR,CACHE=TARGET==="main"?"carrot-":"carrotbeta-";
+const BETA=fs.readFileSync(path.join(ROOT,DIR+"index.html"),"utf8"); // the app under test
+const MAIN=fs.readFileSync(path.join(__dirname,"fixtures/carrot-v1.html"),"utf8"); // the old v1 app
+console.log("Testing "+(TARGET==="main"?"the main app":"the beta")+" ("+DIR+"index.html)");
 let pass=0,fail=0;
 function ok(c,m){if(c){pass++;console.log("  ✓ "+m)}else{fail++;console.log("  ✗ "+m)}}
 const clock={now:new Date(2026,11,2,9,0,0).getTime()}; // Wed Dec 2 2026, local
@@ -10,7 +16,7 @@ function setDay(y,m,d){clock.now=new Date(y,m,d,9,0,0).getTime()}
 function nextDay(){clock.now+=864e5}
 let store={}; // shared localStorage contents across "page loads"
 function load(html,url){const errors=[];
-  const dom=new JSDOM(html,{url:url||"https://x.github.io/Carrot/beta/",runScripts:"dangerously",pretendToBeVisual:true,
+  const dom=new JSDOM(html,{url:url||APPURL,runScripts:"dangerously",pretendToBeVisual:true,
     beforeParse(w){
       const RD=w.Date;class FD extends RD{constructor(...a){if(a.length===0)super(clock.now);else super(...a)}static now(){return clock.now}}
       w.Date=FD;
@@ -55,8 +61,8 @@ ok(s.habits[0].log.join()==="2026-11-29,2026-11-30,2026-12-01"&&s.habits[0].best
 ok(s.goals.every(g=>g.kind==="goal"&&Array.isArray(g.phases)&&g.status==="active"),"goals got kind/phases/status defaults");
 ok(Array.isArray(s.away)&&Array.isArray(s.someday)&&s.plan&&s.plan.week,"top-level beta fields defaulted");
 ok(s.settings&&s.settings.weekStart===1,"settings default: week starts Monday");
-{const sw=fs.readFileSync(path.join(ROOT,"beta/sw.js"),"utf8").match(/VERSION = "([^"]+)"/)[1],av=BETA.match(/const APP_VERSION="([^"]+)"/)[1];
- ok(sw==="carrotbeta-"+av,"sw.js VERSION matches APP_VERSION ("+sw+" / "+av+")");
+{const sw=fs.readFileSync(path.join(ROOT,DIR+"sw.js"),"utf8").match(/const VERSION = "([^"]+)"/)[1],av=BETA.match(/const APP_VERSION="([^"]+)"/)[1];
+ ok(sw===CACHE+av,"sw.js VERSION matches APP_VERSION ("+sw+" / "+av+")");
  ok(BETA.includes('{v:"'+av+'"'),"What's new has an entry for "+av);}
 ok(A.$("tday").textContent.includes("Wednesday, Dec 2"),"header date is local: "+A.$("tday").textContent);
 ok(A.byText("#dashBody h2","Today")&&A.byText("#dashBody .name","Practice"),"Dashboard shows Today with habits");
@@ -264,7 +270,7 @@ A.click(A.$("p-build"));A.$("goalName").value="Garden";A.click(A.$("addProjectBt
  ok([...A.d.querySelectorAll("#dashBody .mot .mname")].some(b=>b.textContent==="Garden")&&![...A.d.querySelectorAll("#dashBody h2")].some(h=>h.textContent==="Not started"),"moves to In motion; empty card hides");}
 console.log("5b. Settings pop-up");
 A.click(A.$("setBtn"));ok(!A.$("modal").hidden&&A.$("popTitle").textContent==="Settings","⚙ opens Settings");
-ok(/Carrot 2\.0\.0-beta\.\d+/.test(A.$("modal").textContent)&&A.$("modal").querySelector(".whatsnew li"),"About shows the version and What's new");
+ok(/Carrot 2\.0\.0(-beta\.\d+)?/.test(A.$("modal").textContent)&&A.$("modal").querySelector(".whatsnew li"),"About shows the version and What's new");
 ok(/Account/.test(A.$("modal").textContent)&&/Coming later/.test(A.$("modal").textContent),"Account placeholder");
 A.click(A.$("th-dark"));ok(A.d.documentElement.getAttribute("data-theme")==="dark","dark theme applied");
 A.click(A.$("th-auto"));ok(!A.d.documentElement.hasAttribute("data-theme"),"back to device theme");
@@ -308,8 +314,8 @@ ok(!A.errors.length,"no script errors through all flows"+(A.errors.length?": "+A
 A.sync();
 
 /* ---------- 6. main app still opens beta's data and keeps beta fields ---------- */
-console.log("6. Main app with beta data");
-const M=load(MAIN,"https://x.github.io/Carrot/");
+console.log("6. Old v1 app (phones not updated yet) with the new data");
+const M=load(MAIN,"https://x.github.io/Carrot/v1/");
 ok(!M.errors.length,"main app loads beta data without errors"+(M.errors.length?": "+M.errors.join(" | "):""));
 ok(M.d.querySelector("#page-next").textContent.includes("Renovate shed"),"main shows the project as a goal");
 M.click(M.$("p-next"));const mcb=M.byLabel("#page-next input","Drink water");if(mcb)M.toggle(mcb); // forces a save in main
@@ -321,7 +327,7 @@ const B2=load(BETA);ok(!B2.errors.length&&B2.d.querySelector("#dashBody"),"beta 
 
 /* ---------- 7. backup round-trip + import of old backup wrapper ---------- */
 console.log("7. Backup import");
-B2.click(B2.$("backupLink"));ok(/Before beta/.test(B2.$("backupArea").textContent),"Before-beta copy offered in Backup");
+B2.click(B2.$("backupLink"));ok(/Before (beta|Carrot 2\.0)/.test(B2.$("backupArea").textContent),"copy from before the update offered in Backup");
 B2.click(B2.$("importBtn"));B2.$("bkIn").value=JSON.stringify({app:"rewardgoals",exported:"2026-10-01",state:OLD});
 B2.click(B2.byText("#backupArea button","Use pasted text"));B2.click(B2.$("bkReplace"));
 const bs=B2.S();ok(bs.goals.length===2&&bs.goals[0].tiers[0].name==="New headphones"&&bs.plan&&Array.isArray(bs.away),"old tagged backup imports through merge()");

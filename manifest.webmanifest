@@ -1,7 +1,7 @@
 {
   "name": "Carrot",
   "short_name": "Carrot",
-  "description": "Habits that unlock rewards",
+  "description": "Habits, projects and a yearly plan that unlock rewards",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
