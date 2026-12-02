@@ -413,6 +413,8 @@ let confirmDel="";     // id waiting for an inline delete confirmation
 let refocus="";        // element id to focus after render
 let lastDay="";
 let openGoal="";       // id of the goal/project whose pop-out is open
+let openHabit="";      // id of the habit whose own pop-out is open
+let habitBack="";      // goal to return to when that habit pop-out closes
 let adding="";         // "tier" | "habit" | "phase": add form open in the pop-out
 let migrated=false;    // merge() changed old data, so it should be saved back
 let bkOpen=false, bkMode="", bkText="", bkPending=null, bkFrom="this backup";
@@ -509,8 +511,11 @@ function merge(o){if(!o||typeof o!=="object")return;
       if(last)for(let i=0;i<Math.max(1,Math.round(+h.streak||0));i++)log.push(addDays(last,-i));
       h.log=log;h.totalBase=Math.max(0,Math.round(+h.total||0)-log.length);h.bestBase=Math.max(0,Math.round(+h.best||0))}
     h.log=Array.from(new Set(h.log.filter(x=>typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)))).sort();
-    num(h,"totalBase");num(h,"bestBase");
+    num(h,"totalBase");num(h,"bestBase");h.color=cleanColor(h.color);
     delete h.last;delete h.streak;delete h.best;delete h.total;delete h.prev});
+  /* g.hab marks a goal that only holds one stand-alone habit (how the main app stores a habit). Older saves: a goal with
+     one habit and nothing else is that habit's holder. */
+  S.goals.forEach(g=>{if(typeof g.hab!=="boolean")g.hab=g.kind!=="project"&&S.habits.filter(h=>h.goal===g.id).length===1&&!g.steps.length&&!g.tiers.length});
   /* beta top-level fields */
   S.away=(Array.isArray(S.away)?S.away:[]).filter(a=>a&&typeof a==="object"&&validDay(a.from)&&validDay(a.to))
     .map(a=>({id:typeof a.id==="string"&&a.id?a.id:uid(),from:a.from<=a.to?a.from:a.to,to:a.from<=a.to?a.to:a.from,note:typeof a.note==="string"?a.note:""}));
@@ -648,7 +653,9 @@ function reqs(g){const r=goalHabits(g).map(h=>({pct:habitPct(h),met:habitMet(h)}
 function goalPct(g){const r=reqs(g);if(!r.length)return 0;return r.reduce((a,x)=>a+x.pct,0)/r.length}
 function unlocked(g){const r=reqs(g);return r.length>0&&r.every(x=>x.met)}
 function active(){return S.goals.filter(g=>!g.claimed)}
-function isSimple(g){return !isProject(g)&&goalHabits(g).length===1&&!g.steps.length&&!g.tiers.length}
+function isSimple(g){return !!g.hab&&!isProject(g)&&goalHabits(g).length===1&&!g.steps.length&&!g.phases.length}
+function standalone(h){const g=findGoal(h.goal);return !!g&&isSimple(g)}
+function hColor(h){if(h.color)return h.color;const g=findGoal(h.goal);return g?gColor(g):SWATCH[0][0]}
 function finishable(g){return !g.ongoing&&unlocked(g)}
 function trigOK(g,t){return !g.ongoing||t.trig.type==="habit"||t.trig.type==="steps"}
 function tierMet(g,t){const r=t.trig;
@@ -732,10 +739,10 @@ function unclaimPhase(gid,pid){const g=findGoal(gid);if(!g)return;const p=findPh
 function unfinish(gid){const g=findGoal(gid);if(!g)return;g.claimed="";g.status="active";save();render()}
 function setStatus(g,st){if(st==="done"){finishGoal(g.id);return}g.status=st;refocus="st-"+st;save();render()}
 function newGoal(name,ongoing,kind){return {id:uid(),name,why:"",desc:"",tiers:[],steps:[],claimed:"",collapsed:false,ongoing:!!ongoing,due:"",
-  kind:kind==="project"?"project":"goal",color:"",start:kind==="project"?today():"",status:"active",big:false,phases:[]}}
+  hab:false,kind:kind==="project"?"project":"goal",color:"",start:kind==="project"?today():"",status:"active",big:false,phases:[]}}
 function readNew(){const n=$("goalName").value.trim();if(!n){$("goalName").focus();return ""}return n}
 function addQuickHabit(nm){const n=nm||readNew();if(!n)return;
-  const g=newGoal(n,true);S.goals.unshift(g);
+  const g=newGoal(n,true);g.hab=true;S.goals.unshift(g);
   S.habits.push({id:uid(),name:n,goal:g.id,kind:"streak",target:30,sched:cleanSched({type:"daily"}),log:[],totalBase:0,bestBase:0});
   if(!nm){$("goalName").value="";refocus="goalName"}
   toast("Added "+n+": every day, aiming for a 30-day streak. Tap it to change.");save();render()}
@@ -748,7 +755,8 @@ function addHabit(gid){const g=findGoal(gid);if(!g)return;const n=$("hn-"+gid).v
   const c=readConfig("cfgA-"+gid);if(!c)return;
   S.habits.push({id:uid(),name:n,goal:gid,kind:c.kind,target:c.target,sched:c.sched,log:[],totalBase:0,bestBase:0});
   adding="";refocus="addHabitOpen";toast("Added "+n+": "+schedText(S.habits[S.habits.length-1]).toLowerCase()+".");save();render()}
-function delHabit(id){const h=findHabit(id);if(!h)return;S.habits=S.habits.filter(x=>x.id!==id);confirmDel="";toast('Deleted "'+h.name+'"');save();render()}
+function delHabit(id){const h=findHabit(id);if(!h)return;const hold=standalone(h)?h.goal:"";S.habits=S.habits.filter(x=>x.id!==id);
+  if(hold)S.goals=S.goals.filter(g=>g.id!==hold);if(openHabit===id){openHabit="";if(habitBack&&findGoal(habitBack))openGoal=habitBack;habitBack=""}confirmDel="";toast('Deleted "'+h.name+'"');save();render()}
 function addStep(gid,pid){const g=findGoal(gid);if(!g)return;const k=gid+(pid?"-"+pid:""),inp=$("sn-"+k);const v=inp?inp.value.trim():"";if(!v){if(inp)inp.focus();return}
   const dv=$("sd-"+k)?$("sd-"+k).value:"";
   g.steps.push({id:uid(),text:v,done:false,doneOn:"",due:validDay(dv)?dv:"",sched:"",phase:pid&&findPhase(g,pid)?pid:""});refocus="sn-"+k;save();render()}
@@ -790,6 +798,25 @@ function delAway(id){S.away=S.away.filter(a=>a.id!==id);save();render()}
 function top3(ws){if(!S.plan.week[ws])S.plan.week[ws]=[];return S.plan.week[ws]}
 function addTop3(ws,inpId){const inp=$(inpId);const v=inp?inp.value.trim():"";if(!v){if(inp)inp.focus();return}
   const a=top3(ws);if(a.length>=3)return;a.push({id:uid(),text:v,done:false});refocus=inpId;save();render()}
+/* habits: link to a goal / make stand-alone. Rewards that count this habit move with it. */
+function moveHabitTiers(from,to,h,all){if(!from||!to)return;const mv=from.tiers.filter(t=>all||(t.trig.type==="habit"&&t.trig.habit===h.id));
+  mv.forEach(t=>{if(t.trig.type!=="habit"||t.trig.habit!==h.id)t.trig=cleanTrig({type:"habit",habit:h.id,hk:h.kind,n:h.target})});
+  from.tiers=from.tiers.filter(t=>!mv.includes(t));to.tiers=to.tiers.concat(mv)}
+function linkHabit(hid,gid){const h=findHabit(hid),G=findGoal(gid);if(!h||!G||h.goal===gid)return;const from=findGoal(h.goal),wasAlone=standalone(h);
+  if(!h.color&&from)h.color=gColor(from);
+  moveHabitTiers(from,G,h,wasAlone);if(wasAlone)S.goals=S.goals.filter(g=>g.id!==from.id);
+  h.goal=gid;toast(h.name+" is now part of "+G.name+".");save();render()}
+function unlinkHabit(hid){const h=findHabit(hid);if(!h||standalone(h))return;const from=findGoal(h.goal);
+  if(!h.color&&from)h.color=gColor(from);
+  const W=newGoal(h.name,true);W.hab=true;W.color=h.color;S.goals.unshift(W);moveHabitTiers(from,W,h,false);h.goal=W.id;
+  toast(h.name+" is now a stand-alone habit.");save();render()}
+function addHabitTier(hid){const h=findHabit(hid);if(!h)return;const g=findGoal(h.goal);if(!g)return;const nm=$("hrn-"+hid),name=nm.value.trim();
+  if(!name){toast("Name the reward.");nm.focus();return}
+  const t={id:uid(),name,trig:cleanTrig({type:"habit",habit:h.id,hk:$("hrk-"+hid).value,n:$("hrc-"+hid).value}),claimed:""};g.tiers.push(t);
+  refocus="hrn-"+hid;toast("Added "+name+": unlocks "+tierText(g,t)+".");save();render()}
+function openHabitPop(hid,back){openHabit=hid;habitBack=back||"";openGoal="";editing="";confirmDel="";adding="";refocus="pclose";render()}
+function closeHabitPop(){const h=findHabit(openHabit);openHabit="";confirmDel="";editing="";
+  if(habitBack&&findGoal(habitBack)){openGoal=habitBack;refocus=h?"hab-"+h.id:"pclose"}else refocus=h?"openh-"+h.id:"";habitBack="";render()}
 function openPop(id,add){openGoal=id;editing="";confirmDel="";adding=add||"";refocus=refocus||"pclose";render()}
 function closePop(){const id=openGoal;openGoal="";editing="";confirmDel="";adding="";refocus="open-"+id;render()}
 function openReview(ws){reviewWs=ws;refocus="pclose";render()}
@@ -942,12 +969,13 @@ function stepMeta(g,s){const m=el("div","meta");let t=g.name;const p=findPhase(g
   if(!s.done&&s.due){m.appendChild(document.createTextNode(" · "));m.appendChild(dueSpan(s.due))}return m}
 function todayRow(it){const li=el("li","row"+(it.done?" done":""));const label=it.type==="h"?it.h.name:it.s.text;
   li.appendChild(check(it.done,label,function(){if(it.type==="h")toggleHabit(it.h.id);else toggleStep(it.g.id,it.s.id)}));
-  li.appendChild(dot(gColor(it.g),it.g.name));
+  li.appendChild(dot(it.type==="h"?hColor(it.h):gColor(it.g),it.g.name));
   const b=el("div","body");b.appendChild(el("div","name",label));
   if(it.type==="h"){b.appendChild(el("div","meta",(isSimple(it.g)?"":it.g.name+" · ")+habitMeta(it.h)));b.appendChild(bar(habitBar(it.h),"thin"+(habitGold(it.h)?" gold":"")));b.appendChild(strip(it.h))}
   else b.appendChild(stepMeta(it.g,it.s));
   li.appendChild(b);
-  const o=btn("ibtn","✎","Open "+it.g.name,function(){openPop(it.g.id)});li.appendChild(o);return li}
+  const o=it.type==="h"?btn("ibtn","✎","Open "+it.h.name,function(){openHabitPop(it.h.id)}):btn("ibtn","✎","Open "+it.g.name,function(){openPop(it.g.id)});
+  if(it.type==="h")o.id="openh-"+it.h.id;li.appendChild(o);return li}
 function motionRow(g){const w=el("div","mot");const t=el("div","mt");t.appendChild(dot(gColor(g),null));
   const nb=btn("mname",g.name,"Open "+g.name,function(){openPop(g.id)});nb.id="open-"+g.id;t.appendChild(nb);
   if(isProject(g)&&g.status==="waiting")t.appendChild(el("span","kchip","Waiting"));
@@ -1131,12 +1159,13 @@ function renderBuild(){const B=$("buildBody");
   const f=el("div","filt");f.setAttribute("role","group");f.setAttribute("aria-label","Show");
   [["all","All"],["projects","Projects"],["goals","Goals"],["habits","Habits"]].forEach(o=>f.appendChild(chipBtn(o[1],buildFilter===o[0],function(){buildFilter=o[0];lsSet("bfilter",o[0]);refocus="flt-"+o[0];render()},"flt-"+o[0])));
   B.appendChild(f);
-  const list=sortGoals(active()),groups=[["projects","Projects",list.filter(isProject)],["goals","Goals",list.filter(g=>!isProject(g)&&!isSimple(g))],["habits","Habits",list.filter(isSimple)]];
+  const list=sortGoals(active()),groups=[["projects","Projects",list.filter(isProject)],["goals","Goals",list.filter(g=>!isProject(g)&&!isSimple(g))],
+    ["habits","Habits",S.habits.filter(h=>{const g=findGoal(h.goal);return g&&!g.claimed})]];
   let shown=0;
   groups.forEach(gr=>{if(buildFilter!=="all"&&buildFilter!==gr[0])return;if(!gr[2].length&&buildFilter==="all")return;
     B.appendChild(el("h3","grp",gr[1]+" · "+gr[2].length));
     if(!gr[2].length)B.appendChild(el("p","hint","None yet. Add one above."));
-    gr[2].forEach(g=>{B.appendChild(goalTile(g));shown++})});
+    gr[2].forEach(x=>{B.appendChild(gr[0]==="habits"?habitTile(x):goalTile(x));shown++})});
   if(buildFilter==="all"&&!shown)B.appendChild(el("p","hint","Nothing yet. Add a project, goal or habit above."));
   B.appendChild(somedayCard("sdB"));
   B.appendChild(settingsCard())}
@@ -1158,6 +1187,12 @@ function goalTile(g){const b=btn("gtile",null,null,function(){openPop(g.id)});b.
     if(pc)b.appendChild(el("span","meta "+(pc.ok?"paceok":"pacebad"),pc.text));
     if(cp.t)b.appendChild(el("span","meta","Next: "+cp.t.name+", "+cp.label))}
   return b}
+function habitTile(h){const g=findGoal(h.goal),alone=standalone(h);const b=btn("gtile",null,null,function(){openHabitPop(h.id)});b.id="openh-"+h.id;
+  const nm=el("span","gtn");nm.appendChild(dot(hColor(h),null));nm.appendChild(document.createTextNode(h.name));
+  if(!alone)nm.appendChild(el("span","kchip",g.name));b.appendChild(nm);
+  const open=alone?g.tiers.filter(t=>!t.claimed&&trigOK(g,t)):g.tiers.filter(t=>!t.claimed&&t.trig.type==="habit"&&t.trig.habit===h.id);
+  b.appendChild(el("span","meta",schedText(h)+", "+targetText(h)+". "+habitMeta(h)+(open.length?". 🎁 "+open.map(t=>t.name).join(", "):"")));
+  b.appendChild(strip(h));return b}
 function somedayCard(px){const c=card("Someday");
   if(!S.someday.length)c.appendChild(el("p","addnote","Ideas for later. Turn one into a project, goal or habit when you're ready."));
   const ul=el("ul","rows");S.someday.forEach(x=>{const li=el("li","row sdrow");const b=el("div","body");b.appendChild(el("div","name",x.text));li.appendChild(b);
@@ -1218,7 +1253,7 @@ function settingsCard(){const c=card("Settings");
 function openBackup(){bkOpen=true;bkMode="";bkPending=null;bkText="";refocus="exportBtn";render()}
 function closeBackup(){bkOpen=false;bkMode="";bkPending=null;bkText="";refocus=page==="build"?"bkSettings":"backupLink";render()}
 function renderBkModal(){const M=$("bkModal");M.hidden=!bkOpen;
-  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs)document.body.classList.remove("modal-open")}}
+  if(bkOpen){document.body.classList.add("modal-open");renderBackup()}else{$("backupArea").innerHTML="";if(!openGoal&&!reviewWs&&!openHabit)document.body.classList.remove("modal-open")}}
 function goalWord(n){return n+(n===1?" item":" items")}
 function exportData(){return JSON.stringify({app:"rewardgoals",exported:today(),state:S},null,1)}
 async function doExport(){const data=exportData(),name="carrot-"+today()+".json";
@@ -1248,7 +1283,7 @@ function pickFile(){const f=$("bkFile");if(f){f.value="";f.click()}}
 function fileChosen(e){const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=function(){checkBackup(r.result)};r.onerror=function(){toast("Couldn't read that file.")};r.readAsText(f)}
 function doImport(){if(!bkPending)return;const o=bkPending;bkPending=null;
-  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";reviewWs="";editing="";confirmDel="";adding="";bkMode="";
+  migrated=false;merge(JSON.parse(JSON.stringify(o)));openGoal="";openHabit="";habitBack="";reviewWs="";editing="";confirmDel="";adding="";bkMode="";
   save();refocus="importBtn";render();toast("Imported "+goalWord(S.goals.length)+".")}
 function snapRow(A,label,o,from){const n=o.goals.filter(g=>g&&typeof g==="object"&&!g.ex).length;
   const row=el("div","snap");row.appendChild(el("span",null,label+" · "+goalWord(n)));
@@ -1278,14 +1313,15 @@ function renderBackup(){const A=$("backupArea");A.innerHTML="";
 }
 
 /* ---------- pop-outs: one goal/project, or the weekly review ---------- */
-function renderModal(){const M=$("modal");const g=openGoal?findGoal(openGoal):null;
-  const key=g?g.id:reviewWs?"rev"+reviewWs:"";
+function renderModal(){const M=$("modal");const hb=openHabit?findHabit(openHabit):null;if(openHabit&&!hb)openHabit="";
+  const g=!hb&&openGoal?findGoal(openGoal):null;
+  const key=hb?"h"+hb.id:g?g.id:reviewWs?"rev"+reviewWs:"";
   const old=M.querySelector(".sheet"),scroll=old&&M.dataset.k===key?old.scrollTop:0;
   if(g&&g.claimed)openGoal="";
-  if((!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
+  if(!hb&&(!g||g.claimed)&&!reviewWs){openGoal="";M.hidden=true;M.innerHTML="";M.dataset.k="";if(!bkOpen)document.body.classList.remove("modal-open");return}
   M.innerHTML="";M.dataset.k=key;M.hidden=false;document.body.classList.add("modal-open");
   const sh=el("div","sheet");sh.setAttribute("role","dialog");sh.setAttribute("aria-modal","true");sh.setAttribute("aria-labelledby","popTitle");
-  if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
+  if(hb)habitSheet(sh,hb);else if(g&&!g.claimed)goalSheet(sh,g);else reviewSheet(sh,reviewWs);
   M.appendChild(sh);sh.scrollTop=scroll}
 function sheetHead(sh,title,close){const hd=el("div","shead");const ttl=el("h2",null,title);ttl.id="popTitle";hd.appendChild(ttl);
   const x=btn("ibtn","×","Close",close);x.id="pclose";hd.appendChild(x);sh.appendChild(hd);return ttl}
@@ -1432,27 +1468,21 @@ function goalSheet(sh,g){const ttl=sheetHead(sh,g.name,closePop);const proj=isPr
   sh.appendChild(el("h3","sect","Habits"));
   const ul=el("ul","rows");
   goalHabits(g).forEach(h=>{const li=el("li","row");
-    if(editing===h.id){const f=el("div","form");f.style.flex="1";const n=input("eh-"+h.id,h.name,"Habit");
-      const cfg=habitConfig("cfgE-"+h.id,h);
-      function commit(){const v=n.value.trim();if(!v){n.focus();return}const c=readConfig("cfgE-"+h.id);if(!c)return;
-        const changed=JSON.stringify(c.sched)!==JSON.stringify(h.sched);
-        h.name=v;h.kind=c.kind;h.target=c.target;h.sched=c.sched;if(changed)h.bestBase=0;editing="";save();render()}
-      onEnter(n,commit);cfg.querySelectorAll("input").forEach(i=>onEnter(i,commit));f.appendChild(n);f.appendChild(cfg);
-      const l=el("div","line");l.appendChild(btn("btn","Save",null,commit));l.appendChild(btn("btn ghost","Cancel",null,function(){editing="";render()}));f.appendChild(l);
-      li.appendChild(f);refocus=refocus||"eh-"+h.id}
-    else{li.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));
-      const b=el("div","body");b.appendChild(el("div","name",h.name));b.appendChild(el("div","meta",schedText(h)+". Target: "+targetText(h)+"."));
-      b.appendChild(el("div","meta",habitMeta(h)));b.appendChild(strip(h));li.appendChild(b);
-      const a=el("div","acts");a.appendChild(btn("ibtn","✎","Edit "+h.name,function(){editing=h.id;confirmDel="";render()}));
-      a.appendChild(btn("ibtn","×","Delete "+h.name,function(){confirmDel=h.id;render()}));li.appendChild(a)}
-    ul.appendChild(li);
-    if(confirmDel===h.id)ul.appendChild(confirmRow("Delete this habit and its streak?","Delete",function(){delHabit(h.id)},"li"))});
+    li.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));li.appendChild(dot(hColor(h),null));
+    const b=el("div","body");const nb=btn("mname",h.name,"Open habit "+h.name,function(){openHabitPop(h.id,g.id)});nb.id="hab-"+h.id;nb.style.fontSize="16px";b.appendChild(nb);
+    b.appendChild(el("div","meta",schedText(h)+". "+habitMeta(h)));b.appendChild(strip(h));li.appendChild(b);
+    li.appendChild(btn("ibtn","✎","Open habit "+h.name,function(){openHabitPop(h.id,g.id)}));ul.appendChild(li)});
   sh.appendChild(ul);
   if(adding==="habit"){const hf=el("div","form");const hn=input("hn-"+g.id,"","New habit, e.g. Practice 20 minutes");onEnter(hn,function(){addHabit(g.id)});
     const cfg=habitConfig("cfgA-"+g.id,null);cfg.querySelectorAll("input").forEach(i=>onEnter(i,function(){addHabit(g.id)}));
     hf.appendChild(hn);hf.appendChild(cfg);const hl=el("div","line");hl.appendChild(btn("btn","Add habit",null,function(){addHabit(g.id)}));
     hl.appendChild(btn("btn ghost","Cancel",null,function(){adding="";refocus="addHabitOpen";render()}));hf.appendChild(hl);sh.appendChild(hf)}
   else{const ab=btn("btn ghost addbtn","+ Add habit",null,function(){adding="habit";editing="";refocus="hn-"+g.id;render()});ab.id="addHabitOpen";sh.appendChild(ab)}
+  const loose=S.habits.filter(h=>standalone(h)&&!findGoal(h.goal).claimed);
+  if(loose.length){const ls=el("select");ls.id="linkHab";ls.setAttribute("aria-label","Link an existing habit");ls.style.marginTop="8px";
+    const o0=el("option",null,"Link an existing habit…");o0.value="";ls.appendChild(o0);
+    loose.forEach(h=>{const o=el("option",null,h.name);o.value=h.id;ls.appendChild(o)});
+    ls.addEventListener("change",function(){if(ls.value){refocus="hab-"+ls.value;linkHabit(ls.value,g.id)}});sh.appendChild(ls)}
 
   /* footer */
   if(confirmDel===g.id)sh.appendChild(confirmRow("Delete this "+(proj?"project":"goal")+", its habits and rewards?","Delete",function(){delGoal(g.id)}));
@@ -1460,6 +1490,59 @@ function goalSheet(sh,g){const ttl=sheetHead(sh,g.name,closePop);const proj=isPr
   fl.appendChild(btn("btn ghost","Delete",null,function(){confirmDel=g.id;render()}));
   if(proj&&(g.phases.length||g.steps.length)){const tb=btn("btn ghost","Save as template",null,function(){saveTemplate(g)});tb.id="saveTpl";fl.appendChild(tb)}
   ft.appendChild(fl);ft.appendChild(btn("btn","Done",null,closePop));sh.appendChild(ft)}
+
+/* a habit's own pop-out: check-in, history, schedule, colour, which goal it belongs to, its rewards */
+function habitSheet(sh,h){const g=findGoal(h.goal),alone=standalone(h);const ttl=sheetHead(sh,h.name,closeHabitPop);
+  if(habitBack&&findGoal(habitBack)){const bk=btn("linkbtn","‹ Back to "+findGoal(habitBack).name,null,closeHabitPop);bk.style.marginTop="10px";sh.appendChild(bk)}
+  /* today + history */
+  const top=el("div","row");top.style.borderBottom="0";top.appendChild(check(doneToday(h),h.name+" today",function(){toggleHabit(h.id)}));
+  const tb=el("div","body");tb.appendChild(el("div","name",doneToday(h)?"Done today":isAway(today())?"Away today, excused":dueToday(h)?"Not done yet today":"Not due today"));
+  tb.appendChild(el("div","meta",habitMeta(h)));tb.appendChild(bar(habitBar(h),"thin"+(habitGold(h)?" gold":"")));tb.appendChild(strip(h));
+  tb.appendChild(el("div","meta","Current streak "+curStreak(h)+" "+unit(h)+(curStreak(h)===1?"":"s")+" · Best "+bestStreak(h)+" · Total "+totalDone(h)));
+  top.appendChild(tb);sh.appendChild(top);
+  /* name, colour */
+  const nm=input("hpn",h.name,null);
+  nm.addEventListener("input",function(){const v=nm.value.trim();if(v){h.name=v;if(alone)g.name=v;ttl.textContent=v;save();renderTop()}});
+  nm.addEventListener("blur",function(){if(!nm.value.trim())nm.value=h.name});sh.appendChild(field("hpn","Name",nm));
+  const cf=el("div","fld");cf.appendChild(el("label",null,"Colour"));const sw=el("div","swatches");sw.setAttribute("role","group");sw.setAttribute("aria-label","Colour");
+  const cur=hColor(h).toLowerCase();
+  function setC(c){h.color=c;if(alone)g.color=c;save();render()}
+  SWATCH.forEach(c=>{const b=btn("swb",null,c[1],function(){refocus="hsw-"+c[0].slice(1);setC(c[0])});b.id="hsw-"+c[0].slice(1);b.style.background=c[0];
+    b.setAttribute("aria-pressed",String(cur===c[0].toLowerCase()));sw.appendChild(b)});
+  const ci=el("input");ci.type="color";ci.id="hcolor";ci.value=hColor(h);ci.setAttribute("aria-label","Custom colour");
+  ci.addEventListener("change",function(){const v=cleanColor(ci.value);if(v){refocus="hcolor";setC(v)}});sw.appendChild(ci);cf.appendChild(sw);sh.appendChild(cf);
+  /* part of */
+  const ps=el("select");ps.id="hgoal";const o0=el("option",null,"Nothing, it's a stand-alone habit");o0.value="";ps.appendChild(o0);
+  sortGoals(active().filter(x=>!isSimple(x))).forEach(x=>{const o=el("option",null,x.name+(isProject(x)?" (project)":""));o.value=x.id;if(!alone&&x.id===h.goal)o.selected=true;ps.appendChild(o)});
+  ps.addEventListener("change",function(){refocus="hgoal";if(ps.value)linkHabit(h.id,ps.value);else unlinkHabit(h.id)});
+  sh.appendChild(field("hgoal","Part of",ps,alone?"Link it to a goal or project to count toward its progress.":"Counts toward "+g.name+"'s progress."));
+  if(!alone){const ob=btn("linkbtn","Open "+g.name,null,function(){openHabit="";habitBack="";openPop(g.id)});sh.appendChild(ob)}
+  if(alone){const why=input("hpw",g.why,"e.g. Feel stronger, sleep better");why.addEventListener("input",function(){g.why=why.value.trim();save()});sh.appendChild(field("hpw","Why it's worth it",why))}
+  /* schedule + target */
+  sh.appendChild(el("h3","sect","How often and target"));
+  const cfg=habitConfig("hc-"+h.id,h);
+  function commit(){const c=readConfig("hc-"+h.id);if(!c)return;const changed=JSON.stringify(c.sched)!==JSON.stringify(h.sched);
+    h.kind=c.kind;h.target=c.target;h.sched=c.sched;if(changed)h.bestBase=0;refocus="hcSave";toast("Saved: "+schedText(h).toLowerCase()+", "+targetText(h)+".");save();render()}
+  cfg.querySelectorAll("input").forEach(i=>onEnter(i,commit));sh.appendChild(cfg);
+  const sv=btn("btn sm","Save",null,commit);sv.id="hcSave";sh.appendChild(sv);
+  /* rewards that count this habit */
+  sh.appendChild(el("h3","sect","Rewards"));
+  const ts=alone?g.tiers:g.tiers.filter(t=>t.trig.type==="habit"&&t.trig.habit===h.id);const tl=el("ul","rows");
+  ts.forEach(t=>{const li=el("li","row");const b=el("div","body");b.appendChild(el("div","name","🎁 "+t.name));
+    const st=t.claimed?"Claimed "+shortDay(t.claimed):tierMet(g,t)?"Ready to claim":"Locked";b.appendChild(el("div","meta",cap(tierText(g,t))+". "+st+"."));
+    if(!t.claimed&&tierMet(g,t))b.appendChild(btn("btn gold sm","Claim "+t.name,null,function(){claimTier(g.id,t.id)}));li.appendChild(b);
+    li.appendChild(btn("ibtn","×","Delete "+t.name,function(){delTier(g.id,t.id)}));tl.appendChild(li)});
+  sh.appendChild(tl);if(!ts.length)sh.appendChild(el("p","hint","No rewards yet. Add one for a streak or a total."));
+  const rf=el("div","form");const rn=input("hrn-"+h.id,"","Reward, e.g. New running shoes");onEnter(rn,function(){addHabitTier(h.id)});rf.appendChild(rn);
+  const rl=el("div","cfgline");rl.appendChild(el("span","cfgl","At"));const rc=el("input");rc.type="number";rc.min="1";rc.max="999";rc.id="hrc-"+h.id;rc.value=String(h.target);
+  rc.setAttribute("aria-label","Count");onEnter(rc,function(){addHabitTier(h.id)});rl.appendChild(rc);
+  const rk=el("select");rk.id="hrk-"+h.id;rk.setAttribute("aria-label","Streak or total");rk.style.width="auto";
+  [["streak",unit(h)+"s in a row"],["total","times total"]].forEach(o=>{const op=el("option",null,o[1]);op.value=o[0];if(o[0]===h.kind)op.selected=true;rk.appendChild(op)});rl.appendChild(rk);
+  rf.appendChild(rl);rf.appendChild(btn("btn ghost","+ Add reward",null,function(){addHabitTier(h.id)}));sh.appendChild(rf);
+  /* footer */
+  if(confirmDel===h.id)sh.appendChild(confirmRow("Delete this habit and its streak"+(alone&&g.tiers.length?" and rewards":"")+"?","Delete",function(){delHabit(h.id)}));
+  const ft=el("div","sfoot");ft.appendChild(btn("btn ghost","Delete habit",null,function(){confirmDel=h.id;render()}));
+  ft.appendChild(btn("btn","Done",null,closeHabitPop));sh.appendChild(ft)}
 
 /* weekly review: how the week went, what slipped, next week's top 3, a note */
 function reviewSheet(sh,ws){const we=addDays(ws,6),t=today(),nws=addDays(ws,7);sheetHead(sh,"Weekly review · "+shortDay(ws)+" – "+shortDay(we),closeReview);
@@ -1504,9 +1587,10 @@ $("bkClose").addEventListener("click",closeBackup);
 $("bkDone").addEventListener("click",closeBackup);
 $("bkModal").addEventListener("click",function(e){if(e.target===$("bkModal"))closeBackup()});
 $("importBtn").addEventListener("click",function(){bkMode="in";bkPending=null;refocus="bkChoose";render()});
-$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(openGoal)closePop();else if(reviewWs)closeReview()}});
+$("modal").addEventListener("click",function(e){if(e.target===$("modal")){if(openHabit)closeHabitPop();else if(openGoal)closePop();else if(reviewWs)closeReview()}});
 document.addEventListener("keydown",function(e){if(e.key!=="Escape")return;
   if(bkOpen){if(bkMode){refocus=bkMode==="out"?"exportBtn":"importBtn";bkMode="";bkPending=null;bkText="";render()}else closeBackup();return}
+  if(openHabit){if(confirmDel){confirmDel="";render()}else closeHabitPop();return}
   if(openGoal){if(editing||confirmDel||adding){refocus=adding==="tier"?"addTierBtn":adding==="habit"?"addHabitOpen":"";editing="";confirmDel="";adding="";render()}else closePop();return}
   if(reviewWs){closeReview();return}
   if(addingDay||confirmDel||awayAdd){addingDay="";confirmDel="";awayAdd=false;render()}});

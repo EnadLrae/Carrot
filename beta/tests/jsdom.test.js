@@ -91,11 +91,39 @@ A.click(A.$("saveTpl"));s=A.S();
 ok(s.templates.length===1&&s.templates[0].phases.length===2&&s.templates[0].steps.length===4,"saved as template");
 A.click(A.$("pclose"));
 ok(A.$("modal").hidden,"sheet closes");
-ok(A.d.querySelectorAll("#buildBody .gtile").length===3,"Build lists all three");
-ok(A.d.querySelectorAll("#buildBody .gtile .strip").length===1,"habit tile in Build has a 7-day strip");
+ok(A.d.querySelectorAll("#buildBody .gtile").length===4,"Build lists project, goal and both habits");
+ok(A.d.querySelectorAll("#buildBody .gtile .strip").length===2,"habit tiles in Build have a 7-day strip");
 A.click(A.$("flt-projects"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Projects");
-A.click(A.$("flt-habits"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Habits (the water habit)");
+A.click(A.$("flt-habits"));ok(A.d.querySelectorAll("#buildBody .gtile").length===2,"filter Habits shows linked and stand-alone habits");
 A.click(A.$("flt-all"));
+/* habit pop-up */
+console.log("2b. Habit pop-up");
+A.click(A.$("openh-h2"));
+ok(!A.$("modal").hidden&&A.$("popTitle").textContent==="Drink water"&&A.$("hgoal"),"habit opens its own pop-up (not the goal sheet)");
+ok(A.$("modal").querySelector(".strip")&&/Current streak/.test(A.$("modal").textContent),"pop-up shows strip and streak stats");
+A.click(A.$("hsw-D9568F"));s=A.S();ok(s.habits.find(h=>h.id==="h2").color==="#D9568F"&&s.goals.find(g=>g.id==="g2").color==="#D9568F","habit colour saved (and on its holder for the main app)");
+A.$("hrn-h2").value="Spa day";A.$("hrc-h2").value="2";A.$("hrk-h2").value="total";A.click(A.byText("#modal button","+ Add reward"));
+s=A.S();ok(s.goals.find(g=>g.id==="g2").tiers[0].trig.habit==="h2","habit reward added");
+ok(A.byText("#modal button","Claim Spa day"),"reward already met (2 check-ins) shows Claim");
+A.click(A.$("flt-habits"));A.click(A.$("pclose"));
+ok(A.d.querySelectorAll("#buildBody .gtile").length===2,"a habit with a reward still lists as a habit, not a goal");
+A.click(A.$("flt-all"));
+A.click(A.$("openh-h2"));A.change(A.$("hgoal"),P.id);
+s=A.S();ok(s.habits.find(h=>h.id==="h2").goal===P.id&&!s.goals.some(g=>g.id==="g2"),"linked to the project; empty holder removed");
+ok(s.goals.find(g=>g.id===P.id).tiers.some(t=>t.name==="Spa day"),"its reward moved with it");
+A.change(A.$("hgoal"),"");
+s=A.S();const h2=s.habits.find(h=>h.id==="h2"),hold=s.goals.find(g=>g.id===h2.goal);
+ok(hold&&hold.hab&&hold.name==="Drink water"&&hold.ongoing&&hold.tiers.some(t=>t.name==="Spa day"),"unlinked: stand-alone again with its reward");
+ok(!s.goals.find(g=>g.id===P.id).tiers.length,"project no longer holds that reward");
+A.click(A.$("pclose"));
+A.click(A.$("open-g1"));A.click(A.$("hab-h1"));
+ok(A.$("popTitle").textContent==="Practice"&&/Back to Learn piano/.test(A.$("modal").textContent),"habit opened from its goal, with a Back link");
+A.click(A.$("pclose"));ok(A.$("popTitle").textContent==="Learn piano","closing returns to the goal");
+A.click(A.$("pclose"));
+A.$("goalName").value="Stretch";A.click(A.$("addHabitBtn"));s=A.S();const st=s.habits.find(h=>h.name==="Stretch");
+A.click(A.$("openh-"+st.id));A.click(A.byText("#modal button","Delete habit"));
+ok(/Delete this habit/.test(A.$("modal").textContent)&&A.S().habits.some(h=>h.id===st.id),"delete asks first (inline)");
+A.click(A.$("cfYes"));s=A.S();ok(!s.habits.some(h=>h.id===st.id)&&!s.goals.some(g=>g.name==="Stretch"),"habit and its holder deleted");
 
 /* ---------- 3. schedule a step, check it off, unlock and claim ---------- */
 console.log("3. Plan week: schedule, Today checklist, unlock + claim");
@@ -131,7 +159,7 @@ A.click(A.$("p-dash"));
 ok(A.byText("#dashBody h2","Ready to claim"),"Ready to claim card shows");
 A.click(A.byLabel("#dashBody button","Claim Pizza night"));
 s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.phases[0].claimed==="2026-12-02","phase reward claimed");
-ok(!A.byText("#dashBody h2","Ready to claim"),"card gone after claiming");
+ok(!A.byLabel("#dashBody button","Claim Pizza night")&&A.byLabel("#dashBody button","Claim Spa day"),"claimed reward leaves the card; other ready ones stay");
 ok(A.byText("#dashBody .name","Measure")&&A.d.querySelector("#dashBody .row.done"),"checked steps stay in Today, struck through");
 
 /* ---------- 4. streaks across fake days, away days excused ---------- */
