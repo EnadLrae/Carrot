@@ -1,0 +1,223 @@
+/* jsdom tests for Carrot beta. Run from anywhere: npm i jsdom@24 && node beta/tests/jsdom.test.js */
+const {JSDOM}=require("jsdom");const fs=require("fs");const path=require("path");
+const ROOT=path.join(__dirname,"..","..");
+const BETA=fs.readFileSync(path.join(ROOT,"beta/index.html"),"utf8");
+const MAIN=fs.readFileSync(path.join(ROOT,"index.html"),"utf8");
+let pass=0,fail=0;
+function ok(c,m){if(c){pass++;console.log("  ✓ "+m)}else{fail++;console.log("  ✗ "+m)}}
+const clock={now:new Date(2026,11,2,9,0,0).getTime()}; // Wed Dec 2 2026, local
+function setDay(y,m,d){clock.now=new Date(y,m,d,9,0,0).getTime()}
+function nextDay(){clock.now+=864e5}
+let store={}; // shared localStorage contents across "page loads"
+function load(html,url){const errors=[];
+  const dom=new JSDOM(html,{url:url||"https://x.github.io/Carrot/beta/",runScripts:"dangerously",pretendToBeVisual:true,
+    beforeParse(w){
+      const RD=w.Date;class FD extends RD{constructor(...a){if(a.length===0)super(clock.now);else super(...a)}static now(){return clock.now}}
+      w.Date=FD;
+      for(const k in store)w.localStorage.setItem(k,store[k]);
+      w.addEventListener("error",e=>errors.push(e.message));
+      w.scrollTo=()=>{};w.matchMedia=()=>({matches:false});
+    }});
+  const w=dom.window,d=w.document;
+  function sync(){store={};for(let i=0;i<w.localStorage.length;i++){const k=w.localStorage.key(i);store[k]=w.localStorage.getItem(k)}}
+  return {w,d,errors,sync,
+    $:id=>d.getElementById(id),
+    S:()=>JSON.parse(w.localStorage.getItem("rewardgoals")||"null"),
+    click(el){if(!el)throw new Error("click: no element");el.dispatchEvent(new w.MouseEvent("click",{bubbles:true}))},
+    byText(sel,t){return [...d.querySelectorAll(sel)].find(e=>e.textContent.trim()===t)},
+    byLabel(sel,t){return [...d.querySelectorAll(sel)].find(e=>e.getAttribute("aria-label")===t)},
+    type(el,v){el.value=v;el.dispatchEvent(new w.Event("input",{bubbles:true}))},
+    enter(el){el.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter",bubbles:true}))},
+    change(el,v){if(v!==undefined)el.value=v;el.dispatchEvent(new w.Event("change",{bubbles:true}))},
+    toggle(el){el.checked=!el.checked;el.dispatchEvent(new w.Event("change",{bubbles:true}))},
+    toast(){return d.getElementById("toast").textContent},
+    tick(){d.dispatchEvent(new w.Event("visibilitychange"))}};
+}
+
+/* ---------- 1. old-save migration ---------- */
+console.log("1. Old save loads (first-version format)");
+const OLD={goals:[
+  {id:"g1",name:"Learn piano",reward:"New headphones",claimed:"",why:"Fun",steps:[{id:"s1",text:"Buy keyboard",done:true},{id:"s2",text:"Learn scales",done:false,due:"2026-12-10"}]},
+  {id:"g2",name:"Drink water",ongoing:true,steps:[],tiers:[]}],
+ habits:[{id:"h1",name:"Practice",goal:"g1",target:30,last:"2026-12-01",streak:3,best:5,total:12},
+         {id:"h2",name:"Drink water",goal:"g2",kind:"streak",target:30,sched:{type:"daily"},log:["2026-11-30","2026-12-01"]}]};
+const OLDRAW=JSON.stringify(OLD);
+store={"rewardgoals":OLDRAW};
+let A=load(BETA);
+ok(!A.errors.length,"no script errors"+(A.errors.length?": "+A.errors.join(" | "):""));
+const pre=JSON.parse(A.w.localStorage.getItem("rewardgoals-prebeta"));
+ok(pre&&pre.state===OLDRAW&&pre.day==="2026-12-02","pre-beta snapshot holds the untouched original");
+const snaps=JSON.parse(A.w.localStorage.getItem("rewardgoals-snaps"));
+ok(snaps&&snaps[0].state===OLDRAW,"daily snapshot taken before the migration save");
+let s=A.S();
+ok(s.goals[0].tiers.length===1&&s.goals[0].tiers[0].name==="New headphones"&&!("reward" in s.goals[0]),"old single reward became a tier");
+ok(s.habits[0].log.join()==="2026-11-29,2026-11-30,2026-12-01"&&s.habits[0].bestBase===5,"old streak rebuilt as a day log");
+ok(s.goals.every(g=>g.kind==="goal"&&Array.isArray(g.phases)&&g.status==="active"),"goals got kind/phases/status defaults");
+ok(Array.isArray(s.away)&&Array.isArray(s.someday)&&s.plan&&s.plan.week,"top-level beta fields defaulted");
+ok(A.$("tday").textContent.includes("Wednesday, Dec 2"),"header date is local: "+A.$("tday").textContent);
+ok(A.byText("#dashBody h2","Today")&&A.byText("#dashBody .name","Practice"),"Dashboard shows Today with habits");
+ok(A.byText("#dashBody h2","In motion")&&A.d.querySelector("#open-g1"),"Learn piano is In motion");
+ok(A.$("askCard").hidden,"Ask Carrot placeholder exists and is hidden");
+ok(A.d.querySelector('#dashBody .cnext span').textContent==="Next: Learn scales","next step shown");
+
+/* ---------- 2. add a project with phases ---------- */
+console.log("2. Build: add a project, phase, steps, phase reward, colour");
+A.click(A.$("p-build"));
+A.$("goalName").value="Renovate shed";A.click(A.$("addProjectBtn"));
+s=A.S();let P=s.goals.find(g=>g.name==="Renovate shed");
+ok(P&&P.kind==="project"&&P.start==="2026-12-02"&&P.status==="active","project created with start today, status Active");
+ok(!A.$("modal").hidden&&A.$("popTitle").textContent==="Renovate shed","project sheet opened");
+A.$("phn-"+P.id).value="Plan";A.enter(A.$("phn-"+P.id));
+A.$("phn-"+P.id).value="Build";A.click(A.byText("#modal button","Add phase"));
+s=A.S();P=s.goals.find(g=>g.id===P.id);
+ok(P.phases.map(p=>p.name).join()==="Plan,Build","two phases added");
+const ph1=P.phases[0].id,ph2=P.phases[1].id;
+A.$("sn-"+P.id+"-"+ph1).value="Measure";A.enter(A.$("sn-"+P.id+"-"+ph1));
+A.$("sn-"+P.id+"-"+ph1).value="Draw plan";A.enter(A.$("sn-"+P.id+"-"+ph1));
+A.$("sn-"+P.id+"-"+ph2).value="Buy timber";A.enter(A.$("sn-"+P.id+"-"+ph2));
+A.$("sn-"+P.id).value="Tidy up";A.enter(A.$("sn-"+P.id));
+s=A.S();P=s.goals.find(g=>g.id===P.id);
+ok(P.steps.length===4&&P.steps.filter(x=>x.phase===ph1).length===2&&P.steps.find(x=>x.text==="Tidy up").phase==="","steps land in their phases");
+A.click(A.$("ped-"+ph1));
+A.$("ephr-"+ph1).value="Pizza night";A.$("ephw-"+ph1).value="Sam";A.$("ephd-"+ph1).value="2026-12-06";A.enter(A.$("ephn-"+ph1));
+s=A.S();P=s.goals.find(g=>g.id===P.id);
+ok(P.phases[0].reward==="Pizza night"&&P.phases[0].waiting==="Sam"&&P.phases[0].due==="2026-12-06","phase reward / waiting on / due saved");
+A.click(A.$("sw-6C5CE7"));s=A.S();P=s.goals.find(g=>g.id===P.id);
+ok(P.color==="#6C5CE7","colour swatch saved");
+A.click(A.$("pdue"));A.change(A.$("pdue"),"2026-12-31");s=A.S();P=s.goals.find(g=>g.id===P.id);
+ok(P.due==="2026-12-31"&&A.d.querySelector("#modal .pacebar .mk"),"due date set, pace bar with today marker shows");
+ok(/On pace|Behind/.test(A.$("modal").textContent),"pace text shows");
+A.click(A.$("saveTpl"));s=A.S();
+ok(s.templates.length===1&&s.templates[0].phases.length===2&&s.templates[0].steps.length===4,"saved as template");
+A.click(A.$("pclose"));
+ok(A.$("modal").hidden,"sheet closes");
+ok(A.d.querySelectorAll("#buildBody .gtile").length===3,"Build lists all three");
+A.click(A.$("flt-projects"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Projects");
+A.click(A.$("flt-habits"));ok(A.d.querySelectorAll("#buildBody .gtile").length===1,"filter Habits (the water habit)");
+A.click(A.$("flt-all"));
+
+/* ---------- 3. schedule a step, check it off, unlock and claim ---------- */
+console.log("3. Plan week: schedule, Today checklist, unlock + claim");
+A.click(A.$("p-plan"));
+ok(A.$("pv-week").getAttribute("aria-selected")==="true","Week is the default view");
+ok(A.byText("#page-plan h2","This week's top 3"),"top 3 card");
+A.$("top3in").value="Finish shed plan";A.enter(A.$("top3in"));
+ok(A.S().plan.week["2026-11-30"][0].text==="Finish shed plan","top 3 saved under Monday Nov 30");
+ok(A.d.querySelectorAll("#page-plan .day").length===7,"seven day rows");
+const days=[...A.d.querySelectorAll("#page-plan .dname b")].map(b=>b.textContent);
+ok(days.join()==="Mon,Tue,Today,Thu,Fri,Sat,Sun","Mon–Sun with today marked: "+days.join());
+ok(A.byText("#page-plan button","Weekly review"),"Sunday has Weekly review");
+const sel=A.byLabel("select","Schedule Measure");A.change(sel,"2026-12-02");
+s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.steps.find(x=>x.text==="Measure").sched==="2026-12-02","scheduled from the tray");
+A.click(A.$("plus-2026-12-02"));
+const pick=A.$("wkPick");const opt=[...pick.querySelectorAll("option")].find(o=>o.textContent==="Draw plan");
+pick.value=opt.value;A.click(A.byText("#page-plan button","Schedule"));
+s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.steps.find(x=>x.text==="Draw plan").sched==="2026-12-02","scheduled with the + picker");
+A.click(A.$("plus-2026-12-03"));A.$("wkNew").value="Call Sam";A.$("wkGoal").value=P.id;A.enter(A.$("wkNew"));
+s=A.S();P=s.goals.find(g=>g.id===P.id);const cs=P.steps.find(x=>x.text==="Call Sam");
+ok(cs&&cs.sched==="2026-12-03"&&cs.phase===ph1,"new step added on Thursday into the current phase");
+A.change(A.byLabel("select","Schedule Buy timber"),"2026-12-03");
+A.click(A.$("p-dash"));
+const rows=[...A.d.querySelectorAll("#dashBody .card:first-child .row .name")].map(n=>n.textContent);
+ok(rows.includes("Measure")&&rows.includes("Draw plan")&&!rows.includes("Call Sam"),"Today has today's steps only: "+rows.join(", "));
+ok(A.d.querySelector("#dashBody .card:first-child .row .dot").style.background!=="","rows have colour dots");
+A.toggle(A.byLabel("#dashBody input","Measure"));
+A.toggle(A.byLabel("#dashBody input","Draw plan"));
+ok(/Next up: Call Sam/.test(A.toast()),"phase still has Call Sam open: "+A.toast());
+A.click(A.$("p-plan"));A.toggle(A.byLabel("#page-plan input","Call Sam"));
+ok(A.toast().includes("Unlocked: Pizza night"),"phase reward unlocks: "+A.toast());
+A.click(A.$("p-dash"));
+ok(A.byText("#dashBody h2","Ready to claim"),"Ready to claim card shows");
+A.click(A.byLabel("#dashBody button","Claim Pizza night"));
+s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.phases[0].claimed==="2026-12-02","phase reward claimed");
+ok(!A.byText("#dashBody h2","Ready to claim"),"card gone after claiming");
+ok(A.byText("#dashBody .name","Measure")&&A.d.querySelector("#dashBody .row.done"),"checked steps stay in Today, struck through");
+
+/* ---------- 4. streaks across fake days, away days excused ---------- */
+console.log("4. Streaks across days, away excused");
+A.sync();
+setDay(2026,11,2);A=load(BETA);
+A.toggle(A.byLabel("#dashBody input","Drink water"));                // Wed Dec 2 -> 3 days (Nov 30, Dec 1, Dec 2)
+ok(/3-day streak/.test(A.toast()),"streak 3 after today: "+A.toast());
+nextDay();A.tick();                                                  // Thu Dec 3
+ok(A.$("tday").textContent.startsWith("Thursday, Dec 3"),"day rolled over to Thursday");
+A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/4-day streak/.test(A.toast()),"streak 4: "+A.toast());
+// add away for Fri Dec 4 via Settings
+A.click(A.$("p-build"));A.click(A.$("awayAddBtn"));A.$("awFrom").value="2026-12-04";A.change(A.$("awFrom"));A.$("awNote").value="Trip";A.click(A.byText("#buildBody button","Add away dates"));
+s=A.S();ok(s.away.length===1&&s.away[0].from==="2026-12-04"&&s.away[0].to==="2026-12-04","away day saved (to = from)");
+nextDay();A.tick();A.click(A.$("p-dash"));                           // Fri Dec 4 (away)
+ok(A.$("tday").textContent.includes("Away"),"header says Away");
+ok(A.d.querySelector("#dashBody .awaynote"),"Today shows habits excused note");
+ok(!A.byLabel("#dashBody input","Drink water"),"habit not listed as due on an away day");
+nextDay();A.tick();                                                  // Sat Dec 5
+A.toggle(A.byLabel("#dashBody input","Practice"));A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/5-day streak/.test(A.toast()),"away day did not break the streak: "+A.toast());
+nextDay();A.tick();nextDay();A.tick();                               // Mon Dec 7, missed Sun
+A.toggle(A.byLabel("#dashBody input","Drink water"));ok(/1-day streak/.test(A.toast()),"a missed normal day does break it: "+A.toast());
+// carried-over steps: Buy timber was Thu Dec 3, not done -> shows on Mon with "from"
+const cm=[...A.d.querySelectorAll("#dashBody .row")].find(r=>r.querySelector(".name").textContent==="Buy timber");
+ok(cm&&/from/.test(cm.querySelector(".meta").textContent),"unfinished step carries over: "+(cm?cm.querySelector(".meta").textContent:"missing"));
+
+/* ---------- 5. month / year / review / someday / template ---------- */
+console.log("5. Month, Year, review, someday, template");
+A.click(A.$("p-plan"));A.click(A.$("pv-month"));
+ok(A.d.querySelectorAll("#page-plan .cell").length%7===0&&A.d.querySelector("#page-plan .cell.today"),"month grid in whole weeks, today outlined");
+ok(A.$("cell-2026-12-04").classList.contains("away"),"away day is gold");
+ok(A.$("cell-2026-12-05").classList.contains("full"),"Sat Dec 5 (all habits done) tinted teal");
+ok(!A.$("cell-2026-12-07").classList.contains("full"),"Mon Dec 7 (Practice not done) not tinted");
+ok(A.$("cell-2026-12-31").querySelector(".dot"),"project due date dot on Dec 31");
+A.type(A.$("mfocus"),"Ship the shed");ok(A.S().plan.month["2026-12"]==="Ship the shed","monthly focus saved");
+ok(A.byText("#page-plan h2","Coming up this month"),"coming up list");
+A.click(A.$("cell-2026-12-03"));ok(/Buy timber/.test(A.$("page-plan").textContent),"tapping a day lists it");
+A.click(A.$("pv-year"));
+A.type(A.$("yword"),"Build");ok(A.S().plan.year["2026"].word==="Build","word for the year saved");
+ok(A.d.querySelectorAll("#page-plan .tlr").length===1&&A.d.querySelector("#page-plan .track i"),"timeline bar for the project");
+A.click(A.$("pickBig"));A.click(A.$("big-"+P.id));ok(A.S().goals.find(g=>g.id===P.id).big===true,"picked a big goal");
+A.type(A.$("q3"),"Shed done");ok(A.S().plan.year["2026"].q[3]==="Shed done","Q4 focus saved");
+ok(A.d.querySelector("#page-plan .qc.cur b").textContent.startsWith("Q4"),"current quarter highlighted");
+A.$("sdYin").value="Learn Spanish";A.enter(A.$("sdYin"));ok(A.S().someday[0].text==="Learn Spanish","someday item added");
+A.click(A.$("pv-week"));A.click(A.byText("#page-plan .pager button","›"));A.click(A.byText("#page-plan .pager button","‹"));
+setDay(2026,11,6);A.tick();                                          // Sun Dec 6
+A.click(A.$("pv-week"));
+A.click(A.$("rev-2026-11-30"));ok(/Weekly review/.test(A.$("popTitle").textContent),"weekly review opens");
+ok(/Buy timber/.test(A.$("modal").textContent),"review lists what slipped");
+A.click(A.byText("#modal button","Move to next week"));
+s=A.S();P=s.goals.find(g=>g.id===P.id);ok(P.steps.find(x=>x.text==="Buy timber").sched==="2026-12-10","slipped step moved a week on");
+A.type(A.$("nt0"),"Start building");ok(A.S().plan.week["2026-12-07"][0].text==="Start building","next week's top 3 from the review");
+A.click(A.byText("#modal button","Finish review"));ok(A.S().plan.reviews["2026-11-30"].done==="2026-12-06","review marked done");
+A.click(A.$("p-build"));A.click(A.byText("#buildBody button","Project"));
+s=A.S();const np=s.goals.find(g=>g.name==="Learn Spanish");ok(np&&np.kind==="project"&&!s.someday.length,"someday promoted to a project");
+A.click(A.byLabel("#modal button","Use template Renovate shed"));
+s=A.S();const np2=s.goals.find(g=>g.id===np.id);ok(np2.phases.length===2&&np2.steps.length===4&&np2.steps.every(x=>!x.done&&!x.sched),"template applied (fresh steps)");
+A.click(A.byText("#modal .seg button","Done"));
+s=A.S();ok(s.goals.find(g=>g.id===np.id).claimed==="2026-12-06","status Done finishes the project");
+A.click(A.$("th-dark"));ok(A.d.documentElement.getAttribute("data-theme")==="dark","dark theme applied");
+A.click(A.$("th-auto"));ok(!A.d.documentElement.hasAttribute("data-theme"),"back to device theme");
+ok(/Learn Spanish/.test(A.$("buildBody").textContent)&&/Trophy shelf/.test(A.$("buildBody").textContent),"trophy shelf in Settings");
+// tier unlock + claim on the old goal (everything done)
+A.click(A.$("open-g1"));
+A.toggle(A.byLabel("#modal input","Learn scales"));
+ok(A.S().goals.find(g=>g.id==="g1").steps.every(x=>x.done),"old goal steps done");
+ok(!A.errors.length,"no script errors through all flows"+(A.errors.length?": "+A.errors.join(" | "):""));
+A.sync();
+
+/* ---------- 6. main app still opens beta's data and keeps beta fields ---------- */
+console.log("6. Main app with beta data");
+const M=load(MAIN,"https://x.github.io/Carrot/");
+ok(!M.errors.length,"main app loads beta data without errors"+(M.errors.length?": "+M.errors.join(" | "):""));
+ok(M.d.querySelector("#page-next").textContent.includes("Renovate shed"),"main shows the project as a goal");
+M.click(M.$("p-next"));const mcb=M.byLabel("#page-next input","Drink water");if(mcb)M.toggle(mcb); // forces a save in main
+const ms=M.S();const mp=ms.goals.find(g=>g.id===P.id);
+ok(mp.phases.length===2&&mp.phases[0].reward==="Pizza night"&&mp.kind==="project"&&mp.color==="#6C5CE7","phases/kind/colour survive a main-app save");
+ok(mp.steps.find(x=>x.text==="Buy timber").sched==="2026-12-10"&&ms.away.length===1&&ms.plan.year["2026"].word==="Build","step days, away, plans survive");
+M.sync();
+const B2=load(BETA);ok(!B2.errors.length&&B2.d.querySelector("#dashBody"),"beta reopens after main saved");
+
+/* ---------- 7. backup round-trip + import of old backup wrapper ---------- */
+console.log("7. Backup import");
+B2.click(B2.$("backupLink"));ok(/Before beta/.test(B2.$("backupArea").textContent),"Before-beta copy offered in Backup");
+B2.click(B2.$("importBtn"));B2.$("bkIn").value=JSON.stringify({app:"rewardgoals",exported:"2026-10-01",state:OLD});
+B2.click(B2.byText("#backupArea button","Use pasted text"));B2.click(B2.$("bkReplace"));
+const bs=B2.S();ok(bs.goals.length===2&&bs.goals[0].tiers[0].name==="New headphones"&&bs.plan&&Array.isArray(bs.away),"old tagged backup imports through merge()");
+ok(!B2.errors.length,"no errors");
+
+console.log("\n"+pass+" passed, "+fail+" failed");process.exit(fail?1:0);
